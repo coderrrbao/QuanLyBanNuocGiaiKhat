@@ -1,0 +1,285 @@
+import { useState } from 'react'
+import type { NavItem } from '../App'
+import { stores } from '../data/mockData'
+
+export type Scope = 'hq' | number
+
+const retailStores = stores.filter(s => s.type === 'retail')
+
+const hqSections: { label: string; emoji: string; items: NavItem[] }[] = [
+  {
+    label: 'Quản trị chuỗi',
+    emoji: '📊',
+    items: [
+      { id: 'hq-dashboard', label: 'Tổng quan chuỗi',        icon: '◈' },
+      { id: 'revenue',      label: 'Báo cáo doanh thu & P&L', icon: '💰' },
+      { id: 'hq-monitor',   label: 'Giám sát vận hành',       icon: '◉', badge: 4 },
+      { id: 'chain-staff',  label: 'Quản trị nhân sự chuỗi',  icon: '◎' },
+    ],
+  },
+  {
+    label: 'Kho tổng trung tâm',
+    emoji: '📦',
+    items: [
+      { id: 'warehouse',          label: 'Tồn kho tổng',            icon: '▣' },
+      { id: 'import',             label: 'Nhập kho từ NCC',          icon: '+' },
+      { id: 'warehouse-transfer', label: 'Lệnh điều chuyển kho',    icon: '⇄' },
+      { id: 'warehouse-audit',    label: 'Kiểm kê kho tổng',        icon: '≡' },
+      { id: 'warehouse-disposal', label: 'Hủy kho & Trả hàng NCC',  icon: '✕' },
+    ],
+  },
+  {
+    label: 'Cấu hình chuỗi',
+    emoji: '⚙️',
+    items: [
+      { id: 'menu',         label: 'Sản phẩm & Menu chuẩn',    icon: '☰' },
+      { id: 'recipes',      label: 'Công thức & Định lượng',   icon: '📋' },
+      { id: 'promotions',   label: 'Khuyến mãi & Voucher',     icon: '🎁' },
+      { id: 'stores',       label: 'Quản lý cửa hàng',         icon: '🏪' },
+      { id: 'suppliers',    label: 'Nhà cung cấp',             icon: '⊟' },
+      { id: 'vat-settings', label: 'Quyết toán Thuế VAT',      icon: '🏛️' },
+    ],
+  },
+]
+
+const branchSections: { label: string; emoji: string; items: NavItem[] }[] = [
+  {
+    label: 'Bán hàng & Đơn hàng',
+    emoji: '📈',
+    items: [
+      { id: 'webpos',   label: 'Web POS (Tạo đơn nhanh)',   icon: '🧾' },
+      { id: 'invoices', label: 'Lịch sử hóa đơn & Hủy đơn', icon: '▦' },
+    ],
+  },
+  {
+    label: 'Ca làm & Nhân sự',
+    emoji: '👥',
+    items: [
+      { id: 'schedule',     label: 'Lịch làm việc tuần',         icon: '▤' },
+      { id: 'shifts',       label: 'Quản lí phiên ca & Két tiền', icon: '◷' },
+      { id: 'wip-handover', label: 'Bàn giao quầy & Hao hụt ca', icon: '⇌' },
+      { id: 'payroll',      label: 'Chấm công & Chấm lương',     icon: '₫' },
+    ],
+  },
+  {
+    label: 'Kho tại quán',
+    emoji: '📦',
+    items: [
+      { id: 'shop-stock', label: 'Tồn kho tại quán',     icon: '▤' },
+      { id: 'inventory',  label: 'Kiểm kê kho định kỳ',  icon: '≡' },
+      { id: 'disposal',   label: 'Báo hủy kho & Đổ vỡ', icon: '✕', badge: 1 },
+    ],
+  },
+]
+
+interface Props {
+  active: string
+  onNav: (id: string) => void
+  onClose?: () => void
+  scope: Scope
+  onScopeChange: (s: Scope) => void
+}
+
+function ScopeSelector({ scope, onScopeChange }: { scope: Scope; onScopeChange: (s: Scope) => void }) {
+  const [open, setOpen] = useState(false)
+  const isHQ = scope === 'hq'
+  const selectedStore = typeof scope === 'number' ? retailStores.find(s => s.id === scope) : null
+
+  const label = isHQ ? 'Toàn hệ thống' : (selectedStore?.name ?? 'Chi nhánh')
+  const icon = isHQ ? '🌐' : '🏬'
+  const sub = isHQ ? 'Trụ sở chính & Kho tổng' : (selectedStore?.code ?? '')
+
+  const select = (s: Scope) => { onScopeChange(s); setOpen(false) }
+
+  return (
+    <div style={{ padding: '10px 12px', borderBottom: '1px solid #f3f4f6', flexShrink: 0, position: 'relative' }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        style={{
+          width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px',
+          background: '#f8fafc', border: '1.5px solid #e5e7eb', borderRadius: 8,
+          cursor: 'pointer', textAlign: 'left', transition: 'border-color 0.15s',
+        }}
+      >
+        <span style={{ fontSize: 15, flexShrink: 0 }}>{icon}</span>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: '#0f1117', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.3 }}>
+            {label}
+          </div>
+          <div style={{ fontSize: 10, color: '#9ca3af', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sub}</div>
+        </div>
+        <span style={{ fontSize: 9, color: '#9ca3af', flexShrink: 0, display: 'inline-block', transition: 'transform 0.15s', transform: open ? 'rotate(180deg)' : 'rotate(0deg)' }}>▼</span>
+      </button>
+
+      {open && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 49 }} onClick={() => setOpen(false)} />
+          <div style={{
+            position: 'absolute', top: 'calc(100% - 2px)', left: 12, right: 12, zIndex: 50,
+            background: '#fff', border: '1.5px solid #e5e7eb', borderRadius: 10,
+            boxShadow: '0 8px 28px rgba(0,0,0,0.13)', overflow: 'hidden', marginTop: 4,
+          }}>
+            <div style={{ padding: '6px 12px 2px', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.09em', color: '#c4c9d4' }}>
+              Trụ sở chính
+            </div>
+            <button
+              onClick={() => select('hq')}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: isHQ ? '#ecfdf5' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}
+            >
+              <span style={{ fontSize: 14 }}>🌐</span>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 12.5, fontWeight: isHQ ? 700 : 500, color: isHQ ? '#065f46' : '#374151', lineHeight: 1.3 }}>Toàn hệ thống</div>
+                <div style={{ fontSize: 10.5, color: '#9ca3af' }}>HQ & Kho tổng trung tâm</div>
+              </div>
+              {isHQ && <span style={{ fontSize: 11, color: '#10b981', flexShrink: 0 }}>✓</span>}
+            </button>
+
+            <div style={{ height: 1, background: '#f3f4f6', margin: '2px 0' }} />
+
+            <div style={{ padding: '6px 12px 2px', fontSize: 9, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.09em', color: '#c4c9d4' }}>
+              Cửa hàng chi nhánh
+            </div>
+            {retailStores.map(store => {
+              const isActive = scope === store.id
+              return (
+                <button
+                  key={store.id}
+                  onClick={() => select(store.id)}
+                  style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, padding: '7px 12px', background: isActive ? '#f0f9ff' : 'transparent', border: 'none', cursor: 'pointer', textAlign: 'left' }}
+                >
+                  <span style={{ width: 7, height: 7, borderRadius: '50%', background: store.status === 'active' ? '#10b981' : '#9ca3af', flexShrink: 0 }} />
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 12.5, fontWeight: isActive ? 700 : 500, color: isActive ? '#0369a1' : '#374151', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', lineHeight: 1.3 }}>
+                      {store.name}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: '#9ca3af' }}>{store.code} · {store.address?.split(',')[0] ?? ''}</div>
+                  </div>
+                  {isActive && <span style={{ fontSize: 11, color: '#0ea5e0', flexShrink: 0 }}>✓</span>}
+                </button>
+              )
+            })}
+            <div style={{ height: 6 }} />
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
+function NavContent({ active, onNav, onClose, scope, onScopeChange }: Props) {
+  const handleNav = (id: string) => { onNav(id); onClose?.() }
+  const isHQ = scope === 'hq'
+  const sections = isHQ ? hqSections : branchSections
+
+  return (
+    <>
+      <style>{`
+        .sidebar-no-scroll {
+          -ms-overflow-style: none;
+          scrollbar-width: none;
+        }
+        .sidebar-no-scroll::-webkit-scrollbar {
+          display: none;
+        }
+      `}</style>
+
+      <div style={{ padding: '16px 16px 12px', borderBottom: '1px solid #f3f4f6', flexShrink: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ width: 32, height: 32, background: 'linear-gradient(135deg,#0ea5a0,#0d9490)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 16, fontWeight: 700, flexShrink: 0 }}>N</div>
+          <div>
+            <div style={{ fontSize: 13.5, fontWeight: 700, color: '#0f1117' }}>Nước Ngon POS</div>
+            <div style={{ fontSize: 11, color: '#9ca3af' }}>{isHQ ? 'Quản trị chuỗi F&B' : 'Quản lí cơ sở'}</div>
+          </div>
+        </div>
+      </div>
+
+      <ScopeSelector scope={scope} onScopeChange={(s) => { onScopeChange(s); handleNav(s === 'hq' ? 'hq-dashboard' : 'invoices') }} />
+
+      <nav className="sidebar-no-scroll" style={{ flex: 1, overflowY: 'auto', padding: '8px 8px' }}>
+        {sections.map((section) => (
+          <div key={section.label} style={{ marginBottom: 4 }}>
+            <div style={{ fontSize: 9.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#d1d5db', padding: '8px 12px 3px', display: 'flex', alignItems: 'center', gap: 5 }}>
+              <span style={{ fontSize: 11 }}>{section.emoji}</span>
+              <span>{section.label}</span>
+            </div>
+            {section.items.map((item) => (
+              <button
+                key={item.id}
+                className={`sidebar-link${active === item.id ? ' active' : ''}`}
+                onClick={() => handleNav(item.id)}
+                style={{ width: '100%', background: 'none', border: 'none', textAlign: 'left' }}
+              >
+                <span style={{ fontSize: 12, width: 16, textAlign: 'center', flexShrink: 0, fontFamily: 'monospace' }}>{item.icon}</span>
+                <span style={{ flex: 1, fontSize: 13 }}>{item.label}</span>
+                {item.badge ? (
+                  <span style={{ background: '#ef4444', color: '#fff', borderRadius: 9999, fontSize: 10, fontWeight: 700, padding: '1px 6px', minWidth: 18, textAlign: 'center' }}>{item.badge}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        ))}
+      </nav>
+
+      <div style={{ padding: '12px 16px', borderTop: '1px solid #f3f4f6', flexShrink: 0 }}>
+        <div style={{ fontSize: 10, color: '#9ca3af', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Đăng nhập bởi</div>
+        <div style={{ fontSize: 13.5, fontWeight: 600, color: '#374151' }}>Nguyễn Văn Chủ</div>
+        <div style={{ fontSize: 11, color: '#9ca3af' }}>Chủ chuỗi · Toàn quyền</div>
+      </div>
+    </>
+  )
+}
+
+export function SidebarDesktop({ active, onNav, scope, onScopeChange }: Props) {
+  return (
+    <aside className="sidebar-desktop">
+      <NavContent active={active} onNav={onNav} scope={scope} onScopeChange={onScopeChange} />
+    </aside>
+  )
+}
+
+export function SidebarDrawer({ active, onNav, open, onClose, scope, onScopeChange }: Props & { open: boolean; onClose: () => void }) {
+  return (
+    <>
+      <div className={`drawer-overlay${open ? ' open' : ''}`} onClick={onClose} />
+      <aside className={`sidebar-drawer${open ? ' open' : ''}`}>
+        <NavContent active={active} onNav={onNav} onClose={onClose} scope={scope} onScopeChange={onScopeChange} />
+      </aside>
+    </>
+  )
+}
+
+const hqBottom: NavItem[] = [
+  { id: 'hq-dashboard', label: 'Chuỗi',    icon: '◈' },
+  { id: 'revenue',      label: 'Doanh thu', icon: '💰' },
+  { id: 'hq-monitor',   label: 'Giám sát',  icon: '◉', badge: 4 },
+  { id: 'warehouse',    label: 'Kho tổng',  icon: '▣' },
+  { id: 'stores',       label: 'Cửa hàng',  icon: '🏪' },
+]
+
+const branchBottom: NavItem[] = [
+  { id: 'invoices', label: 'Hóa đơn', icon: '▦' },
+  { id: 'shifts',   label: 'Ca làm',  icon: '◷' },
+  { id: 'schedule', label: 'Lịch',    icon: '▤' },
+  { id: 'webpos',   label: 'POS',     icon: '🧾' },
+  { id: 'disposal', label: 'Hủy kho', icon: '✕', badge: 1 },
+]
+
+export function BottomNav({ active, onNav, scope }: { active: string; onNav: (id: string) => void; scope: Scope }) {
+  const items = scope === 'hq' ? hqBottom : branchBottom
+  return (
+    <nav className="bottom-nav">
+      {items.map(item => (
+        <button
+          key={item.id}
+          className={`bottom-nav-btn${active === item.id ? ' active' : ''}`}
+          onClick={() => onNav(item.id)}
+        >
+          <span>{item.icon}</span>
+          <span>{item.label}</span>
+        </button>
+      ))}
+    </nav>
+  )
+}
+
+export default SidebarDesktop

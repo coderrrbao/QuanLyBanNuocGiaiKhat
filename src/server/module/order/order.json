@@ -1,0 +1,35 @@
+{
+  "customerPhone": "0901234567",
+  "promotionCode": "SUMMER2026",
+  "paymentMethod": "CASH",
+  "receivedAmount": 200000,
+  "items": [
+    {
+      "productCode": "PROD0001",
+      "sizeCode": "S",
+      "quantity": 2,
+      "sugarPercentage": 70,
+      "icePercentage": 50,
+      "note": "Ít đá đặc biệt",
+      "toppings": [
+        {
+          "toppingCode": "TOP0001",
+          "quantity": 1
+        },
+        {
+          "toppingCode": "TOP0003",
+          "quantity": 1
+        }
+      ]
+    },
+    {
+      "productCode": "PROD0005",
+      "sizeCode": null,
+      "quantity": 1,
+      "sugarPercentage": 100,
+      "icePercentage": 100,
+      "note": "Uống lạnh",
+      "toppings": []
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "description": "Streamline beverage shop operations with a comprehensive POS system that manages sales, inventory, employee tracking, and revenue reporting for efficient business management.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
