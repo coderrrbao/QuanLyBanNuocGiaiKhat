@@ -13,8 +13,6 @@ export class BranchService {
     const dataToSave = {
       ...branch,
       phoneNumber: branch.phoneNumber || null,
-      taxCode: branch.taxCode || null,
-      legalEntityName: branch.legalEntityName || null,
     };
 
     dataToSave.code = generateCode('BR');

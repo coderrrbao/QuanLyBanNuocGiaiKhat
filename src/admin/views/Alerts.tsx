@@ -49,7 +49,7 @@ const initialAlerts: SystemAlert[] = [
   {
     id: 'ALT-102',
     title: 'Lệch két chốt ca ca sáng vượt hạn mức',
-    message: 'Ca làm việc chốt két bị thiếu hụt tiền mặt so với doanh thu lý thuyết trên máy POS.',
+    message: 'Ca làm việc chốt két bị thiếu hụt tiền mặt so với doanh thu tiền mặt của các đơn đã thanh toán.',
     category: 'fraud',
     severity: 'critical',
     scopeType: 'store',

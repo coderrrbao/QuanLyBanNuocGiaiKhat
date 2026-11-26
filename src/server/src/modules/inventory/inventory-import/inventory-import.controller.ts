@@ -1,0 +1,52 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
+import { Authorize } from '../../../common/decorators/authorize.decorator.js';
+import { CreateImportTicketDto } from './dto/create-import-ticket.dto.js';
+import {
+  getAdminIdentity,
+  type AuthenticatedRequest,
+} from '../inventory-auth.js';
+import { InventoryImportService } from './inventory-import.service.js';
+
+@Controller('inventory')
+@Authorize('ADMIN')
+export class InventoryImportController {
+  constructor(private readonly inventoryService: InventoryImportService) {}
+
+  @Get('import-tickets')
+  findImportTickets(@Query('branchId') branchId?: string) {
+    if (branchId === undefined) return this.inventoryService.findImportTickets();
+    const parsedBranchId = Number(branchId);
+    if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
+      throw new BadRequestException('branchId must be a positive integer.');
+    }
+    return this.inventoryService.findImportTickets(parsedBranchId);
+  }
+
+  @Get('import-tickets/:id')
+  getImportTicket(@Param('id', ParseIntPipe) id: number) {
+    return this.inventoryService.getImportTicketById(id);
+  }
+
+  @Post('import-tickets')
+  createImportTicket(
+    @Body() input: CreateImportTicketDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.inventoryService.createImportTicket(
+      input,
+      identity.employeeId,
+      identity.employeeName,
+    );
+  }
+}

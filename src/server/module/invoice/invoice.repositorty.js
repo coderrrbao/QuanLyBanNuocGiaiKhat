@@ -9,7 +9,6 @@ export class InvoiceRepository {
                     i.invoice_id,
                     i.invoice_code,
                     i.branch_id,
-                    i.terminal_id,
                     i.shift_id,
                     i.employee_id,
                     i.customer_id,
@@ -24,7 +23,6 @@ export class InvoiceRepository {
                     COALESCE(i.promotion_code_snapshot, p.promotion_code) AS promotion_code,
                     COALESCE(i.promotion_name_snapshot, p.promotion_name) AS promotion_name,
                     i.branch_name_snapshot AS branch_name,
-                    i.branch_tax_code_snapshot AS branch_tax_code,
                     i.applied_discount_source,
 
                     i.total_amount,
@@ -83,8 +81,6 @@ export class InvoiceRepository {
                 'invoiceCode', it.invoice_code,
                 'branchId', it.branch_id,
                 'branchName', it.branch_name,
-                'branchTaxCode', it.branch_tax_code,
-                'terminalId', it.terminal_id,
                 'shiftId', it.shift_id,
                 'shiftCode', it.shift_code,
                 'employeeId', it.employee_id,
@@ -161,7 +157,6 @@ export class InvoiceRepository {
 
         const allowedFilters = new Map([
             ["branchId", "branch_id"],
-            ["terminalId", "terminal_id"],
             ["shiftId", "shift_id"],
             ["employeeId", "employee_id"],
             ["customerId", "customer_id"],
@@ -233,7 +228,7 @@ export class InvoiceRepository {
         const insertInvoiceQuery = `
             INSERT INTO invoice (
                 branch_id, shift_id, employee_id, customer_id, promotion_id,
-                branch_name_snapshot, branch_tax_code_snapshot,
+                branch_name_snapshot,
                 employee_code_snapshot, employee_name_snapshot,
                 customer_code_snapshot, customer_name_snapshot, customer_phone_snapshot, customer_tier_name_snapshot,
                 promotion_code_snapshot, promotion_name_snapshot, applied_discount_source,
@@ -243,13 +238,13 @@ export class InvoiceRepository {
             )
             VALUES (
                 $1, $2, $3, $4, $5,
-                $6, $7,
-                $8, $9,
-                $10, $11, $12, $13,
-                $14, $15, $16,
-                $17, $18, $19,
-                $20, $21, $22,
-                $23, $24
+                $6,
+                $7, $8,
+                $9, $10, $11, $12,
+                $13, $14, $15,
+                $16, $17, $18,
+                $19, $20, $21,
+                $22, $23
             )
             RETURNING invoice_id, invoice_code, final_amount, created_at;
         `;
@@ -261,7 +256,6 @@ export class InvoiceRepository {
             invoice.customerId || null,
             invoice.promotionId || null,
             invoice.branchName,
-            invoice.branchTaxCode || null,
             invoice.employeeCode || null,
             invoice.employeeName || null,
             invoice.customerCode || null,

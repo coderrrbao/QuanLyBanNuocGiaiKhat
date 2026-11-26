@@ -46,6 +46,7 @@ const db = {
     query: async (text, params) => normalizeQueryResult(await pool.query(text, params)),
     // Hàm lấy trực tiếp 1 client ra nếu cần chạy Transaction nặng
     getClient: async () => wrapClient(await pool.connect()),
+    close: async () => pool.end(),
 };
 
 export default db;

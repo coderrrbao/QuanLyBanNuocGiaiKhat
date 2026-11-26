@@ -1,936 +1,333 @@
-import { useState, ChangeEvent } from 'react'
-import { stores } from '../data/mockData'
+import { useEffect, useMemo, useState } from 'react'
+import { branch as branchApi, employee as employeeApi, role as roleApi } from '../lib/api'
+import type { EmployeeRecord } from '../lib/api/employee'
+import type { RoleRecord } from '../lib/api/role'
+import type { Store } from '../data/mockData'
 
-export type Employee = {
-  employeeId: number
-  employeeCode: string
-  roleId: number
-  roleName: string
-  branchId: number | null
-  branchName: string
+type EmployeeForm = {
   fullName: string
-  gender: 'Nam' | 'Nữ' | 'Khác'
-  dob: string
+  employeeCode: string
   phoneNumber: string
-  address: string
-  jobTitle: string
+  roleId: string
+  branchId: string
+  gender: 'male' | 'female' | 'other'
+  dob: string
   pinCode: string
   imageUrl: string
-  hourlyWage: number
-  startDate: string
-  totalShifts: number
-  totalHours: number
-  status: 'active' | 'inactive'
 }
 
-const initialEmployees: Employee[] = [
-  {
-    employeeId: 1,
-    employeeCode: 'EMP00001',
-    roleId: 1,
-    roleName: 'Chủ chuỗi',
-    branchId: null,
-    branchName: 'Trụ sở chính (HQ)',
-    fullName: 'Nguyễn Văn Chủ',
-    gender: 'Nam',
-    dob: '1988-04-12',
-    phoneNumber: '0903112233',
-    address: '128 Hai Bà Trưng, Phường Bến Nghé, Q.1, TP.HCM',
-    jobTitle: 'Chủ chuỗi · Toàn quyền',
-    pinCode: '9999',
-    imageUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop&q=80',
-    hourlyWage: 50000,
-    startDate: '2024-01-01',
-    totalShifts: 40,
-    totalHours: 180,
-    status: 'active',
-  },
-  {
-    employeeId: 2,
-    employeeCode: 'EMP00002',
-    roleId: 2,
-    roleName: 'Quản lý cơ sở',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    fullName: 'Trần Thị Mai',
-    gender: 'Nữ',
-    dob: '1995-08-20',
-    phoneNumber: '0918223344',
-    address: '45/12 Nguyễn Thị Minh Khai, P. Đa Kao, Q.1, TP.HCM',
-    jobTitle: 'Cửa hàng trưởng',
-    pinCode: '1234',
-    imageUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=300&auto=format&fit=crop&q=80',
-    hourlyWage: 42000,
-    startDate: '2024-03-15',
-    totalShifts: 26,
-    totalHours: 168,
-    status: 'active',
-  },
-  {
-    employeeId: 3,
-    employeeCode: 'EMP00003',
-    roleId: 3,
-    roleName: 'Thu ngân',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    fullName: 'Lê Hoàng Nam',
-    gender: 'Nam',
-    dob: '2001-11-05',
-    phoneNumber: '0977889900',
-    address: '88 Trần Hưng Đạo, P. Cầu Ông Lãnh, Q.1, TP.HCM',
-    jobTitle: 'Thu ngân chính',
-    pinCode: '2580',
-    imageUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=300&auto=format&fit=crop&q=80',
-    hourlyWage: 28000,
-    startDate: '2024-06-01',
-    totalShifts: 22,
-    totalHours: 132,
-    status: 'active',
-  },
-  {
-    employeeId: 4,
-    employeeCode: 'EMP00004',
-    roleId: 4,
-    roleName: 'Pha chế (Bartender)',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    fullName: 'Phạm Minh Tuấn',
-    gender: 'Nam',
-    dob: '2002-02-18',
-    phoneNumber: '0933445566',
-    address: '102 Bùi Viện, P. Phạm Ngũ Lão, Q.1, TP.HCM',
-    jobTitle: 'Barista trưởng ca',
-    pinCode: '1357',
-    imageUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=300&auto=format&fit=crop&q=80',
-    hourlyWage: 30000,
-    startDate: '2024-05-10',
-    totalShifts: 24,
-    totalHours: 144,
-    status: 'active',
-  },
-  {
-    employeeId: 5,
-    employeeCode: 'EMP00005',
-    roleId: 2,
-    roleName: 'Quản lý cơ sở',
-    branchId: 3,
-    branchName: 'Cơ sở 2 – P.Nhuận',
-    fullName: 'Đặng Thảo Vy',
-    gender: 'Nữ',
-    dob: '1997-09-14',
-    phoneNumber: '0945667788',
-    address: '215 Phan Xích Long, P.2, Q. Phú Nhuận, TP.HCM',
-    jobTitle: 'Cửa hàng trưởng',
-    pinCode: '4567',
-    imageUrl: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?w=300&auto=format&fit=crop&q=80',
-    hourlyWage: 40000,
-    startDate: '2024-07-01',
-    totalShifts: 25,
-    totalHours: 155,
-    status: 'active',
-  },
-]
+type EmployeeModal = {
+  mode: 'create' | 'view' | 'edit'
+  employee: EmployeeRecord | null
+}
+
+const emptyForm = (): EmployeeForm => ({
+  fullName: '',
+  employeeCode: `EMP-${Date.now()}`,
+  phoneNumber: '',
+  roleId: '',
+  branchId: '',
+  gender: 'other',
+  dob: '',
+  pinCode: '',
+  imageUrl: '',
+})
+
+const inputStyle = {
+  width: '100%',
+  boxSizing: 'border-box' as const,
+  height: 40,
+  padding: '0 10px',
+  border: '1px solid #d1d5db',
+  borderRadius: 7,
+  fontSize: 13,
+}
+
+const labelStyle = { display: 'block', marginBottom: 6, color: '#475569', fontSize: 12, fontWeight: 700 }
+
+function toForm(employee: EmployeeRecord): EmployeeForm {
+  return {
+    fullName: employee.fullName,
+    employeeCode: employee.employeeCode,
+    phoneNumber: employee.phoneNumber,
+    roleId: String(employee.roleId ?? ''),
+    branchId: employee.branchId === null ? '' : String(employee.branchId),
+    gender: employee.gender ?? 'other',
+    dob: employee.dob?.slice(0, 10) ?? '',
+    pinCode: '',
+    imageUrl: employee.imageUrl ?? '',
+  }
+}
 
 export default function Employees() {
-  const [employeeList, setEmployeeList] = useState<Employee[]>(initialEmployees)
-  const [filterBranch, setFilterBranch] = useState<string>('all')
+  const [employees, setEmployees] = useState<EmployeeRecord[]>([])
+  const [roles, setRoles] = useState<RoleRecord[]>([])
+  const [branches, setBranches] = useState<Store[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [branchFilter, setBranchFilter] = useState('all')
+  const [modal, setModal] = useState<EmployeeModal | null>(null)
+  const [form, setForm] = useState<EmployeeForm>(emptyForm())
 
-  // Modal thêm mới
-  const [showAdd, setShowAdd] = useState(false)
-  const [addForm, setAddForm] = useState({
-    fullName: '',
-    gender: 'Nam' as 'Nam' | 'Nữ' | 'Khác',
-    dob: '2001-01-01',
-    phoneNumber: '',
-    address: '',
-    jobTitle: 'Thu ngân chính',
-    roleId: 3,
-    branchId: 2,
-    hourlyWage: 25000,
-    startDate: new Date().toISOString().slice(0, 10),
-    pinCode: '',
-    imageUrl: '',
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      employeeApi.findAll(),
+      roleApi.findAll(),
+      branchApi.findAll({ limit: 100 }),
+    ])
+      .then(([employeeRows, roleRows, branchResult]) => {
+        if (!active) return
+        setEmployees(employeeRows)
+        setRoles(roleRows)
+        setBranches(branchResult.data)
+        setError('')
+      })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu nhân viên.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  const roleNames = useMemo(() => new Map(roles.map(role => [role.roleId, role.roleName])), [roles])
+  const branchNames = useMemo(() => new Map(branches.map(branch => [branch.id, branch.name])), [branches])
+  const filteredEmployees = employees.filter(employee => {
+    const query = search.trim().toLocaleLowerCase('vi')
+    const matchesSearch = !query || `${employee.employeeCode} ${employee.fullName} ${employee.phoneNumber}`
+      .toLocaleLowerCase('vi')
+      .includes(query)
+    return matchesSearch && (branchFilter === 'all' || String(employee.branchId ?? '') === branchFilter)
   })
 
-  // Modal Chi tiết & Chỉnh sửa
-  const [selectedEmp, setSelectedEmp] = useState<Employee | null>(null)
-  const [isEditing, setIsEditing] = useState(false)
-  const [editForm, setEditForm] = useState<Employee | null>(null)
+  const openCreate = () => {
+    const nextForm = emptyForm()
+    nextForm.roleId = String(roles[0]?.roleId ?? '')
+    nextForm.branchId = String(branches.find(branch => branch.type === 'retail')?.id ?? '')
+    setForm(nextForm)
+    setModal({ mode: 'create', employee: null })
+    setError('')
+  }
 
-  const filteredEmployees = employeeList.filter(e => {
-    if (filterBranch !== 'all' && e.branchId?.toString() !== filterBranch) return false
-    return true
-  })
+  const openView = (employee: EmployeeRecord) => {
+    setForm(toForm(employee))
+    setModal({ mode: 'view', employee })
+    setError('')
+  }
 
-  // Đọc file ảnh sang chuỗi Base64
-  const handleImageFileChange = (e: ChangeEvent<HTMLInputElement>, isEditMode: boolean = false) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-
-    const reader = new FileReader()
-    reader.onloadend = () => {
-      const base64Data = reader.result as string
-      if (isEditMode && editForm) {
-        setEditForm({ ...editForm, imageUrl: base64Data })
-      } else {
-        setAddForm(prev => ({ ...prev, imageUrl: base64Data }))
-      }
+  const saveEmployee = async () => {
+    if (form.fullName.trim().length < 2) {
+      setError('Họ tên phải có ít nhất 2 ký tự.')
+      return
     }
-    reader.readAsDataURL(file)
-  }
-
-  // Mở modal xem chi tiết
-  const handleOpenDetail = (emp: Employee) => {
-    setSelectedEmp(emp)
-    setEditForm({ ...emp })
-    setIsEditing(false)
-  }
-
-  // Lưu chỉnh sửa nhân viên
-  const handleSaveEdit = () => {
-    if (!editForm) return
-    const updatedStore = stores.find(s => s.id === editForm.branchId)
-    const finalUpdated: Employee = {
-      ...editForm,
-      branchName: editForm.branchId === null ? 'Trụ sở chính (HQ)' : (updatedStore?.name || editForm.branchName)
+    if (!/^0[35789]\d{8}$/.test(form.phoneNumber.trim())) {
+      setError('Số điện thoại phải gồm 10 chữ số và bắt đầu bằng đầu số hợp lệ.')
+      return
     }
-
-    setEmployeeList(prev => prev.map(e => e.employeeId === finalUpdated.employeeId ? finalUpdated : e))
-    setSelectedEmp(finalUpdated)
-    setIsEditing(false)
-  }
-
-  // Thêm mới nhân sự
-  const handleCreate = () => {
-    if (!addForm.fullName.trim()) {
-      alert('Vui lòng nhập họ và tên nhân viên!')
+    if (!form.roleId) {
+      setError('Vui lòng chọn vai trò.')
+      return
+    }
+    if (modal?.mode === 'create' && !/^\d{4,8}$/.test(form.pinCode)) {
+      setError('Mã PIN phải gồm 4 đến 8 chữ số.')
+      return
+    }
+    if (modal?.mode === 'edit' && form.pinCode && !/^\d{4,8}$/.test(form.pinCode)) {
+      setError('Mã PIN mới phải gồm 4 đến 8 chữ số.')
       return
     }
 
-    const newId = employeeList.length > 0 ? Math.max(...employeeList.map(e => e.employeeId)) + 1 : 1
-    const selectedStore = stores.find(s => s.id === Number(addForm.branchId))
-
-    const newEmp: Employee = {
-      employeeId: newId,
-      employeeCode: `EMP${String(newId).padStart(5, '0')}`,
-      fullName: addForm.fullName.trim(),
-      gender: addForm.gender,
-      dob: addForm.dob || '2000-01-01',
-      phoneNumber: addForm.phoneNumber.trim() || '—',
-      address: addForm.address.trim() || 'TP. Hồ Chí Minh',
-      roleId: Number(addForm.roleId),
-      roleName: addForm.jobTitle,
-      jobTitle: addForm.jobTitle,
-      branchId: Number(addForm.branchId),
-      branchName: selectedStore?.name || 'Cơ sở',
-      pinCode: addForm.pinCode || '1234',
-      imageUrl: addForm.imageUrl,
-      hourlyWage: Number(addForm.hourlyWage) || 25000,
-      startDate: addForm.startDate,
-      totalShifts: 0,
-      totalHours: 0,
-      status: 'active',
+    setSaving(true)
+    setError('')
+    try {
+      const common = {
+        fullName: form.fullName.trim(),
+        phoneNumber: form.phoneNumber.trim(),
+        roleId: Number(form.roleId),
+        branchId: form.branchId ? Number(form.branchId) : null,
+        gender: form.gender,
+        dob: form.dob || null,
+        ...(form.imageUrl.trim() && { imageUrl: form.imageUrl.trim() }),
+      }
+      const saved = modal?.mode === 'create'
+        ? await employeeApi.create({
+          ...common,
+          employeeCode: form.employeeCode.trim().toUpperCase(),
+          pinCode: form.pinCode,
+        })
+        : await employeeApi.updateByCode(modal!.employee!.employeeCode, {
+          ...common,
+          ...(form.pinCode && { pinCode: form.pinCode }),
+        })
+      setEmployees(previous => modal?.mode === 'create'
+        ? [saved, ...previous]
+        : previous.map(employee => employee.employeeId === saved.employeeId ? saved : employee))
+      setModal(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không lưu được hồ sơ nhân viên.')
+    } finally {
+      setSaving(false)
     }
-
-    setEmployeeList([newEmp, ...employeeList])
-    setShowAdd(false)
-    setAddForm({
-      fullName: '',
-      gender: 'Nam',
-      dob: '2001-01-01',
-      phoneNumber: '',
-      address: '',
-      jobTitle: 'Thu ngân chính',
-      roleId: 3,
-      branchId: 2,
-      hourlyWage: 25000,
-      startDate: new Date().toISOString().slice(0, 10),
-      pinCode: '',
-      imageUrl: '',
-    })
   }
+
+  const deleteEmployee = async () => {
+    if (!modal?.employee) return
+    if (!window.confirm(`Vô hiệu hóa hồ sơ nhân viên "${modal.employee.fullName}"?`)) return
+    setError('')
+    try {
+      await employeeApi.deleteByCode(modal.employee.employeeCode)
+      setEmployees(previous => previous.filter(employee => employee.employeeId !== modal.employee?.employeeId))
+      setModal(null)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể vô hiệu hóa hồ sơ nhân viên.')
+    }
+  }
+
+  const isEditing = modal?.mode === 'create' || modal?.mode === 'edit'
 
   return (
     <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: 1150, color: '#1f2937' }}>
-      
-      {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16, gap: 12 }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 700, color: '#111827', margin: 0 }}>Quản trị Nhân sự</h1>
-          <p style={{ fontSize: 13, color: '#6b7280', margin: '3px 0 0' }}>Bấm vào nhân viên để xem chi tiết hồ sơ, đối soát Face ID hoặc chỉnh sửa</p>
+          <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>Hồ sơ hiển thị theo các trường hiện có trong cơ sở dữ liệu.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowAdd(true)}>+ Thêm nhân viên</button>
+        <button onClick={openCreate} className="btn btn-primary">+ Thêm nhân viên</button>
       </div>
 
-      {/* Bộ lọc chi nhánh */}
-      <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '10px 16px', marginBottom: 16, display: 'flex', alignItems: 'center', gap: 10 }}>
-        <label style={{ fontSize: 12.5, color: '#6b7280', fontWeight: 500 }}>Lọc theo chi nhánh:</label>
-        <select
-          value={filterBranch}
-          onChange={e => setFilterBranch(e.target.value)}
-          style={{ padding: '5px 10px', fontSize: 12.5, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', outline: 'none' }}
-        >
+      <p style={{ color: '#64748b', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 12px', fontSize: 12, margin: '0 0 14px' }}>
+        Ảnh hồ sơ không phải dữ liệu đăng ký Face ID. Địa chỉ, lương và chấm công chưa có trường tương ứng trong bảng employee.
+      </p>
+      {error && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{error}</p>}
+
+      <div style={{ display: 'flex', gap: 10, marginBottom: 14, flexWrap: 'wrap', background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: 12 }}>
+        <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm mã, họ tên hoặc số điện thoại..." style={{ ...inputStyle, width: 300, maxWidth: '100%' }} />
+        <select value={branchFilter} onChange={event => setBranchFilter(event.target.value)} style={{ ...inputStyle, width: 240 }}>
           <option value="all">Tất cả chi nhánh</option>
-          <option value="1">Kho Tổng Trung Tâm</option>
-          <option value="2">Cơ sở 1 – Q.1</option>
-          <option value="3">Cơ sở 2 – P.Nhuận</option>
+          <option value="">Chưa gán chi nhánh</option>
+          {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
         </select>
-        <div style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>
-          Đang hiển thị <strong>{filteredEmployees.length}</strong> nhân sự
-        </div>
+        <span style={{ marginLeft: 'auto', alignSelf: 'center', color: '#64748b', fontSize: 12 }}>Đang hiển thị {filteredEmployees.length} nhân viên</span>
       </div>
 
-      {/* Bảng danh sách nhân viên */}
-      <div className="card-scroll" style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflow: 'hidden' }}>
-        <table style={{ minWidth: 840, width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+      <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, overflowX: 'auto' }}>
+        <table style={{ width: '100%', minWidth: 760, borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr style={{ background: '#fafbfc', borderBottom: '1px solid #e5e7eb' }}>
-              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Nhân viên</th>
-              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Cơ sở</th>
-              <th style={{ padding: '10px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Số điện thoại</th>
-              <th style={{ padding: '10px 16px', textAlign: 'center', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Mã PIN</th>
-              <th style={{ padding: '10px 16px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Lương/giờ</th>
-              <th style={{ padding: '10px 16px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Tổng ca</th>
-              <th style={{ padding: '10px 16px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Giờ làm</th>
-              <th style={{ padding: '10px 16px', textAlign: 'center', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Trạng thái</th>
-              <th style={{ padding: '10px 16px', textAlign: 'right', width: 90 }}></th>
+              <th style={{ padding: 12, textAlign: 'left' }}>Nhân viên</th>
+              <th style={{ padding: 12, textAlign: 'left' }}>Vai trò</th>
+              <th style={{ padding: 12, textAlign: 'left' }}>Chi nhánh</th>
+              <th style={{ padding: 12, textAlign: 'left' }}>Điện thoại</th>
+              <th style={{ padding: 12, textAlign: 'left' }}>Ngày sinh</th>
+              <th style={{ padding: 12, textAlign: 'right' }}>Thao tác</th>
             </tr>
           </thead>
           <tbody>
-            {filteredEmployees.map((e) => (
-              <tr 
-                key={e.employeeId} 
-                onClick={() => handleOpenDetail(e)}
-                style={{ borderBottom: '1px solid #f3f4f6', cursor: 'pointer', transition: 'background 0.15s' }}
-                onMouseEnter={ev => (ev.currentTarget.style.background = '#f9fafb')}
-                onMouseLeave={ev => (ev.currentTarget.style.background = 'transparent')}
-              >
-                <td style={{ padding: '10px 16px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{
-                      width: 38, height: 48, borderRadius: 6, overflow: 'hidden',
-                      background: '#f0fdfa', border: '1px solid #ccfbf1',
-                      display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      flexShrink: 0, fontWeight: 700, color: '#0d9488', fontSize: 13
-                    }}>
-                      {e.imageUrl ? (
-                        <img
-                          src={e.imageUrl}
-                          alt={e.fullName}
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                          onError={(ev) => { (ev.target as HTMLElement).style.display = 'none' }}
-                        />
-                      ) : (
-                        e.fullName.split(' ').pop()?.charAt(0) || 'N'
-                      )}
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 600, color: '#111827', fontSize: 13.5 }}>{e.fullName}</div>
-                      <div style={{ fontSize: 11, color: '#6b7280' }}>
-                        <span style={{ fontFamily: 'monospace', color: '#9ca3af', marginRight: 6 }}>{e.employeeCode}</span>
-                        <span>{e.jobTitle}</span>
-                      </div>
-                    </div>
-                  </div>
+            {loading && <tr><td colSpan={6} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Đang tải nhân viên...</td></tr>}
+            {!loading && filteredEmployees.map(employee => (
+              <tr key={employee.employeeId} onClick={() => openView(employee)} style={{ borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}>
+                <td style={{ padding: 12 }}>
+                  <strong>{employee.fullName}</strong>
+                  <div style={{ color: '#64748b', fontFamily: 'monospace', fontSize: 11 }}>{employee.employeeCode}</div>
                 </td>
-
-                <td style={{ padding: '10px 16px', color: '#4b5563', fontSize: 12.5 }}>
-                  {e.branchName}
-                </td>
-
-                <td className="mono" style={{ padding: '10px 16px', fontSize: 12, color: '#374151' }}>
-                  {e.phoneNumber}
-                </td>
-
-                <td style={{ padding: '10px 16px', textAlign: 'center' }}>
-                  <span className="mono" style={{ background: '#f3f4f6', color: '#374151', padding: '2px 6px', borderRadius: 4, fontSize: 11, letterSpacing: '0.1em' }}>
-                    {e.pinCode ? '••••' : '—'}
-                  </span>
-                </td>
-
-                <td className="mono" style={{ padding: '10px 16px', textAlign: 'right', fontWeight: 500, color: '#111827' }}>
-                  {e.hourlyWage.toLocaleString('vi-VN')}₫
-                </td>
-
-                <td className="mono" style={{ padding: '10px 16px', textAlign: 'right', color: '#4b5563' }}>
-                  {e.totalShifts}
-                </td>
-
-                <td className="mono" style={{ padding: '10px 16px', textAlign: 'right', color: '#4b5563' }}>
-                  {e.totalHours}h
-                </td>
-
-                <td style={{ padding: '10px 16px', textAlign: 'center' }}>
-                  <span style={{
-                    fontSize: 11, fontWeight: 500, padding: '2px 8px', borderRadius: 4,
-                    background: e.status === 'active' ? '#ecfdf5' : '#f3f4f6',
-                    color: e.status === 'active' ? '#047857' : '#6b7280',
-                  }}>
-                    {e.status === 'active' ? 'Đang làm' : 'Nghỉ'}
-                  </span>
-                </td>
-
-                <td style={{ padding: '10px 16px', textAlign: 'right' }}>
-                  <button 
-                    onClick={(ev) => {
-                      ev.stopPropagation()
-                      handleOpenDetail(e)
-                      setIsEditing(true)
-                    }}
-                    className="btn btn-secondary" 
-                    style={{ fontSize: 11, padding: '4px 10px' }}
-                  >
-                    Chi tiết
-                  </button>
+                <td style={{ padding: 12 }}>{employee.roleId === null ? 'Chưa gán vai trò' : roleNames.get(employee.roleId) ?? 'Chưa gán vai trò'}</td>
+                <td style={{ padding: 12 }}>{employee.branchId === null ? 'Chưa gán' : branchNames.get(employee.branchId) ?? `Chi nhánh ${employee.branchId}`}</td>
+                <td style={{ padding: 12, fontFamily: 'monospace' }}>{employee.phoneNumber}</td>
+                <td style={{ padding: 12 }}>{employee.dob?.slice(0, 10) || '—'}</td>
+                <td style={{ padding: 12, textAlign: 'right' }}>
+                  <button className="btn btn-secondary" onClick={event => { event.stopPropagation(); openView(employee) }}>Chi tiết</button>
                 </td>
               </tr>
             ))}
+            {!loading && filteredEmployees.length === 0 && <tr><td colSpan={6} style={{ padding: 28, textAlign: 'center', color: '#94a3b8' }}>Không có nhân viên phù hợp.</td></tr>}
           </tbody>
         </table>
       </div>
 
-      {/* =========================================================
-          MODAL XEM CHI TIẾT & SỬA TRỰC TIẾP
-      ========================================================= */}
-      {selectedEmp && editForm && (
-        <div
-          style={{
-            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16
-          }}
-          onClick={() => setSelectedEmp(null)}
-        >
-          <div
-            style={{
-              background: '#fff', borderRadius: 10, width: '100%', maxWidth: 560,
-              maxHeight: '98vh', display: 'flex', flexDirection: 'column',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.18)', overflow: 'hidden'
-            }}
-            onClick={e => e.stopPropagation()}
-          >
-            {/* Modal Header */}
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontSize: 16 }}>👤</span>
-                <div>
-                  <h2 style={{ fontSize: 15, fontWeight: 700, color: '#111827', margin: 0 }}>
-                    {isEditing ? 'Chỉnh sửa hồ sơ nhân viên' : 'Chi tiết hồ sơ nhân sự'}
-                  </h2>
-                  <span style={{ fontSize: 11.5, color: '#9ca3af', fontFamily: 'monospace' }}>
-                    {selectedEmp.employeeCode}
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedEmp(null)}
-                style={{ background: 'none', border: 'none', fontSize: 18, color: '#9ca3af', cursor: 'pointer' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Modal Body: Có thanh cuộn độc lập */}
-            <div style={{ padding: 20, overflowY: 'auto', flex: 1 }}>
-              {/* Ảnh Chân dung Tỷ lệ 3:4 & Thông tin chung */}
-              <div style={{ display: 'flex', gap: 16, alignItems: 'center', marginBottom: 20, background: '#f8fafc', padding: 16, borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                <div style={{
-                  width: 90,
-                  height: 120,
-                  borderRadius: 8,
-                  overflow: 'hidden',
-                  background: '#fff',
-                  border: '2px solid #cbd5e1',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexShrink: 0
-                }}>
-                  {(isEditing ? editForm.imageUrl : selectedEmp.imageUrl) ? (
-                    <img
-                      src={isEditing ? editForm.imageUrl : selectedEmp.imageUrl}
-                      alt="Avatar"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      onError={(e) => { (e.target as HTMLElement).style.display = 'none' }}
-                    />
-                  ) : (
-                    <span style={{ fontSize: 36, color: '#9ca3af' }}>👤</span>
-                  )}
-                </div>
-
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: '#0f172a' }}>{selectedEmp.fullName}</div>
-                  <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 3 }}>{selectedEmp.jobTitle} · {selectedEmp.branchName}</div>
-                  
-                  {isEditing ? (
-                    <div style={{ marginTop: 12 }}>
-                      <label style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        background: '#fff',
-                        border: '1px solid #00a884',
-                        color: '#00a884',
-                        padding: '5px 12px',
-                        borderRadius: 6,
-                        fontSize: 12,
-                        cursor: 'pointer',
-                        fontWeight: 600
-                      }}>
-                        <span>🔄</span> Thay đổi ảnh khác
-                        <input
-                          type="file"
-                          accept="image/*"
-                          style={{ display: 'none' }}
-                          onChange={e => handleImageFileChange(e, true)}
-                        />
-                      </label>
-                    </div>
-                  ) : (
-                    <div style={{ marginTop: 10 }}>
-                      <span style={{
-                        fontSize: 11.5, fontWeight: 600, padding: '3px 9px', borderRadius: 4,
-                        background: selectedEmp.status === 'active' ? '#ecfdf5' : '#f1f5f9',
-                        color: selectedEmp.status === 'active' ? '#047857' : '#64748b'
-                      }}>
-                        {selectedEmp.status === 'active' ? '● Đang làm việc' : '○ Đã nghỉ việc'}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Chế độ Xem (View Mode) */}
-              {!isEditing ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, fontSize: 13 }}>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Số điện thoại</label>
-                    <div style={{ fontWeight: 500, color: '#1e293b', marginTop: 2 }}>{selectedEmp.phoneNumber}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Giới tính & Ngày sinh</label>
-                    <div style={{ fontWeight: 500, color: '#1e293b', marginTop: 2 }}>{selectedEmp.gender} · {selectedEmp.dob}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Mức lương theo giờ</label>
-                    <div style={{ fontWeight: 600, color: '#00a884', marginTop: 2 }}>{selectedEmp.hourlyWage.toLocaleString('vi-VN')}₫/giờ</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Mã PIN ca (POS)</label>
-                    <div style={{ fontFamily: 'monospace', fontWeight: 600, color: '#1e293b', marginTop: 2 }}>{selectedEmp.pinCode}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Ngày vào làm</label>
-                    <div style={{ color: '#475569', marginTop: 2 }}>{selectedEmp.startDate}</div>
-                  </div>
-                  <div>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Tích lũy công</label>
-                    <div style={{ color: '#475569', marginTop: 2 }}>{selectedEmp.totalShifts} ca ({selectedEmp.totalHours} giờ)</div>
-                  </div>
-                  <div style={{ gridColumn: 'span 2' }}>
-                    <label style={{ fontSize: 11, color: '#94a3b8', display: 'block', textTransform: 'uppercase' }}>Địa chỉ liên hệ</label>
-                    <div style={{ color: '#334155', marginTop: 2 }}>{selectedEmp.address}</div>
-                  </div>
-                </div>
-              ) : (
-                /* Chế độ Sửa (Edit Mode) */
-                <div style={{ display: 'grid', gap: 12 }}>
-                  <div>
-                    <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Họ và tên *</label>
-                    <input
-                      type="text"
-                      value={editForm.fullName}
-                      onChange={e => setEditForm({ ...editForm, fullName: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, outline: 'none' }}
-                    />
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Số điện thoại</label>
-                      <input
-                        type="text"
-                        value={editForm.phoneNumber}
-                        onChange={e => setEditForm({ ...editForm, phoneNumber: e.target.value })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, outline: 'none' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Chức vụ</label>
-                      <input
-                        type="text"
-                        value={editForm.jobTitle}
-                        onChange={e => setEditForm({ ...editForm, jobTitle: e.target.value })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, outline: 'none' }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Lương theo giờ (₫)</label>
-                      <input
-                        type="number"
-                        step="1000"
-                        value={editForm.hourlyWage}
-                        onChange={e => setEditForm({ ...editForm, hourlyWage: Number(e.target.value) })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, outline: 'none' }}
-                      />
-                    </div>
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Mã PIN ca (4-6 số)</label>
-                      <input
-                        type="text"
-                        maxLength={6}
-                        value={editForm.pinCode}
-                        onChange={e => setEditForm({ ...editForm, pinCode: e.target.value })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, fontFamily: 'monospace', outline: 'none' }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Chi nhánh phân bổ</label>
-                      <select
-                        value={editForm.branchId ?? ''}
-                        onChange={e => setEditForm({ ...editForm, branchId: e.target.value ? Number(e.target.value) : null })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', outline: 'none' }}
-                      >
-                        <option value="">Trụ sở chính (HQ)</option>
-                        <option value="1">Kho Tổng Trung Tâm</option>
-                        <option value="2">Cơ sở 1 – Q.1</option>
-                        <option value="3">Cơ sở 2 – P.Nhuận</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Trạng thái</label>
-                      <select
-                        value={editForm.status}
-                        onChange={e => setEditForm({ ...editForm, status: e.target.value as 'active' | 'inactive' })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', outline: 'none' }}
-                      >
-                        <option value="active">Đang làm việc</option>
-                        <option value="inactive">Đã nghỉ việc</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 4 }}>Địa chỉ liên hệ</label>
-                    <input
-                      type="text"
-                      value={editForm.address}
-                      onChange={e => setEditForm({ ...editForm, address: e.target.value })}
-                      style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #cbd5e1', borderRadius: 6, outline: 'none' }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Modal Footer */}
-            <div style={{ padding: '12px 20px', borderTop: '1px solid #e5e7eb', display: 'flex', justifyContent: 'flex-end', gap: 8, flexShrink: 0 }}>
-              {!isEditing ? (
-                <>
-                  <button
-                    onClick={() => setSelectedEmp(null)}
-                    style={{ border: '1px solid #d1d5db', background: '#fff', padding: '6px 14px', borderRadius: 6, fontSize: 12.5, cursor: 'pointer' }}
-                  >
-                    Đóng
-                  </button>
-                  <button
-                    onClick={() => setIsEditing(true)}
-                    style={{ border: 'none', background: '#00a884', color: '#fff', padding: '6px 16px', borderRadius: 6, fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}
-                  >
-                    Chỉnh sửa
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => setIsEditing(false)}
-                    style={{ border: '1px solid #d1d5db', background: '#fff', padding: '6px 14px', borderRadius: 6, fontSize: 12.5, cursor: 'pointer' }}
-                  >
-                    Hủy sửa
-                  </button>
-                  <button
-                    onClick={handleSaveEdit}
-                    style={{ border: 'none', background: '#00a884', color: '#fff', padding: '6px 16px', borderRadius: 6, fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}
-                  >
-                    Lưu thay đổi
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =========================================================
-          MODAL THÊM MỚI NHÂN SỰ — ĐÃ MỞ RỘNG & KHÔNG BỊ ẨN ĐỊA CHỈ
-      ========================================================= */}
-      {showAdd && (
-        <div style={{
-          position: 'fixed',
-          inset: 0,
-          background: 'rgba(0,0,0,0.4)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          zIndex: 9999,
-          padding: 16
-        }}>
-          <div style={{
-            background: '#fff',
-            borderRadius: 12,
-            width: '100%',
-            maxWidth: 580,
-            maxHeight: '92vh',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: '0 24px 64px rgba(0,0,0,0.2)',
-            overflow: 'hidden'
-          }}>
-            {/* Header Modal */}
-            <div style={{
-              padding: '16px 24px',
-              borderBottom: '1px solid #e5e7eb',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexShrink: 0
-            }}>
+      {modal && (
+        <div onMouseDown={() => setModal(null)} style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,23,42,.45)', display: 'grid', placeItems: 'center', padding: 16 }}>
+          <div onMouseDown={event => event.stopPropagation()} style={{ background: '#fff', width: 'min(600px, 100%)', maxHeight: '90vh', overflowY: 'auto', borderRadius: 12 }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid #e5e7eb', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
-                <h2 style={{ fontSize: 16, fontWeight: 700, color: '#111827', margin: 0 }}>Thêm nhân sự mới</h2>
-                <p style={{ fontSize: 12, color: '#6b7280', margin: '2px 0 0' }}>Tạo mã nhân viên và cấu hình ảnh điểm danh Face ID</p>
+                <h2 style={{ margin: 0, fontSize: 17 }}>
+                  {modal.mode === 'create' ? 'Thêm nhân viên' : modal.mode === 'edit' ? 'Chỉnh sửa nhân viên' : 'Chi tiết nhân viên'}
+                </h2>
+                {modal.employee && <span style={{ color: '#64748b', fontFamily: 'monospace', fontSize: 11 }}>{modal.employee.employeeCode}</span>}
               </div>
-              <button
-                onClick={() => setShowAdd(false)}
-                style={{ background: 'none', border: 'none', fontSize: 20, color: '#9ca3af', cursor: 'pointer' }}
-              >
-                ✕
-              </button>
+              <button onClick={() => setModal(null)} style={{ border: 0, background: 'transparent', fontSize: 20, cursor: 'pointer' }}>×</button>
             </div>
-            
-            {/* Body Modal: Có overflowY auto để cuộn mượt mà */}
-            <div style={{ padding: '20px 24px', overflowY: 'auto', flex: 1, display: 'grid', gap: 14 }}>
-              
-              {/* Khối Upload Chân dung Face ID 3:4 */}
-              <div style={{ display: 'flex', gap: 16, alignItems: 'center', background: '#f8fafc', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                <div style={{
-                  width: 90,
-                  height: 120,
-                  borderRadius: 8,
-                  background: '#fff',
-                  border: '2px dashed #cbd5e1',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  overflow: 'hidden',
-                  flexShrink: 0,
-                  position: 'relative'
-                }}>
-                  {addForm.imageUrl ? (
-                    <img
-                      src={addForm.imageUrl}
-                      alt="Chân dung"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <div style={{ textAlign: 'center', padding: 4 }}>
-                      <span style={{ fontSize: 28, display: 'block', marginBottom: 4 }}>📷</span>
-                      <span style={{ fontSize: 10.5, color: '#94a3b8', lineHeight: 1.2, display: 'block' }}>Tỷ lệ 3:4</span>
-                    </div>
-                  )}
-                </div>
-
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <label style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', display: 'block', marginBottom: 3 }}>
-                    Ảnh chân dung AI Face ID *
-                  </label>
-                  <p style={{ fontSize: 11.5, color: '#64748b', margin: '0 0 8px', lineHeight: 1.4 }}>
-                    Chụp rõ mặt, góc thẳng, không đeo kính râm để máy POS điểm danh chính xác.
-                  </p>
-
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <label style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      background: '#fff',
-                      border: '1px solid #00a884',
-                      color: '#00a884',
-                      padding: '6px 12px',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: 'pointer'
-                    }}>
-                      <span>📁</span> Chọn ảnh từ máy
-                      <input
-                        type="file"
-                        accept="image/*"
-                        style={{ display: 'none' }}
-                        onChange={e => handleImageFileChange(e, false)}
-                      />
-                    </label>
-
-                    {addForm.imageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setAddForm(prev => ({ ...prev, imageUrl: '' }))}
-                        style={{
-                          border: 'none',
-                          background: 'none',
-                          color: '#dc2626',
-                          fontSize: 12,
-                          cursor: 'pointer',
-                          padding: '4px 8px'
-                        }}
-                      >
-                        Xóa ảnh
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Họ tên */}
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Họ và tên nhân viên *</label>
-                <input
-                  type="text"
-                  placeholder="VD: Nguyễn Văn An"
-                  value={addForm.fullName}
-                  onChange={e => setAddForm({ ...addForm, fullName: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                />
-              </div>
-
-              {/* Giới tính & Ngày sinh */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Giới tính</label>
-                  <select
-                    value={addForm.gender}
-                    onChange={e => setAddForm({ ...addForm, gender: e.target.value as any })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none', background: '#fff' }}
-                  >
-                    <option value="Nam">Nam</option>
-                    <option value="Nữ">Nữ</option>
-                    <option value="Khác">Khác</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Ngày sinh</label>
-                  <input
-                    type="date"
-                    value={addForm.dob}
-                    onChange={e => setAddForm({ ...addForm, dob: e.target.value })}
-                    style={{ width: '100%', padding: '6px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                  />
-                </div>
-              </div>
-
-              {/* SĐT & Chức vụ */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Số điện thoại liên hệ</label>
-                  <input
-                    type="text"
-                    placeholder="09xxxxxxxx"
-                    value={addForm.phoneNumber}
-                    onChange={e => setAddForm({ ...addForm, phoneNumber: e.target.value })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Vị trí / Chức vụ</label>
-                  <select
-                    value={addForm.jobTitle}
-                    onChange={e => setAddForm({ ...addForm, jobTitle: e.target.value })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none', background: '#fff' }}
-                  >
-                    <option value="Thu ngân chính">Thu ngân chính</option>
-                    <option value="Barista pha chế">Barista pha chế</option>
-                    <option value="Cửa hàng trưởng">Cửa hàng trưởng</option>
-                    <option value="Thủ kho">Thủ kho</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Lương & PIN mở ca */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Mức lương giờ (₫)</label>
-                  <input
-                    type="number"
-                    step="1000"
-                    value={addForm.hourlyWage}
-                    onChange={e => setAddForm({ ...addForm, hourlyWage: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Mã PIN ca (4 số)</label>
-                  <input
-                    type="password"
-                    maxLength={6}
-                    placeholder="••••"
-                    value={addForm.pinCode}
-                    onChange={e => setAddForm({ ...addForm, pinCode: e.target.value })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                  />
-                </div>
-              </div>
-
-              {/* Chi nhánh phân bổ */}
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Chi nhánh làm việc</label>
-                <select
-                  value={addForm.branchId}
-                  onChange={e => setAddForm({ ...addForm, branchId: Number(e.target.value) })}
-                  style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none', background: '#fff' }}
-                >
-                  <option value={1}>Kho Tổng Trung Tâm</option>
-                  <option value={2}>Cơ sở 1 – Q.1</option>
-                  <option value={3}>Cơ sở 2 – P.Nhuận</option>
+            <div style={{ padding: 20, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+              <label>
+                <span style={labelStyle}>Họ và tên *</span>
+                <input disabled={!isEditing} value={form.fullName} onChange={event => setForm({ ...form, fullName: event.target.value })} style={inputStyle} />
+              </label>
+              <label>
+                <span style={labelStyle}>Số điện thoại *</span>
+                <input disabled={!isEditing} value={form.phoneNumber} onChange={event => setForm({ ...form, phoneNumber: event.target.value })} style={inputStyle} />
+              </label>
+              <label>
+                <span style={labelStyle}>Vai trò *</span>
+                <select disabled={!isEditing} value={form.roleId} onChange={event => setForm({ ...form, roleId: event.target.value })} style={inputStyle}>
+                  <option value="">Chọn vai trò</option>
+                  {roles.map(role => <option key={role.roleId} value={role.roleId}>{role.roleName}</option>)}
                 </select>
-              </div>
-
-              {/* Địa chỉ nơi ở */}
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Địa chỉ thường trú / Nơi ở hiện tại</label>
-                <input
-                  type="text"
-                  placeholder="Số nhà, tên đường, phường/xã, quận/huyện..."
-                  value={addForm.address}
-                  onChange={e => setAddForm({ ...addForm, address: e.target.value })}
-                  style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, outline: 'none' }}
-                />
-              </div>
-
+              </label>
+              <label>
+                <span style={labelStyle}>Chi nhánh</span>
+                <select disabled={!isEditing} value={form.branchId} onChange={event => setForm({ ...form, branchId: event.target.value })} style={inputStyle}>
+                  <option value="">Chưa gán chi nhánh</option>
+                  {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
+                </select>
+              </label>
+              <label>
+                <span style={labelStyle}>Giới tính</span>
+                <select disabled={!isEditing} value={form.gender} onChange={event => setForm({ ...form, gender: event.target.value as EmployeeForm['gender'] })} style={inputStyle}>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                  <option value="other">Khác</option>
+                </select>
+              </label>
+              <label>
+                <span style={labelStyle}>Ngày sinh</span>
+                <input disabled={!isEditing} type="date" value={form.dob} onChange={event => setForm({ ...form, dob: event.target.value })} style={inputStyle} />
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <span style={labelStyle}>Ảnh hồ sơ (URL)</span>
+                <input disabled={!isEditing} type="url" value={form.imageUrl} onChange={event => setForm({ ...form, imageUrl: event.target.value })} style={inputStyle} placeholder="https://..." />
+              </label>
+              {isEditing && (
+                <>
+                  {modal.mode === 'create' && (
+                    <label>
+                      <span style={labelStyle}>Mã nhân viên</span>
+                      <input disabled value={form.employeeCode} style={inputStyle} />
+                    </label>
+                  )}
+                  <label>
+                    <span style={labelStyle}>{modal.mode === 'create' ? 'Mã PIN *' : 'Mã PIN mới'}</span>
+                    <input type="password" inputMode="numeric" maxLength={8} value={form.pinCode} onChange={event => setForm({ ...form, pinCode: event.target.value.replace(/\D/g, '') })} style={inputStyle} placeholder={modal.mode === 'create' ? '4–8 chữ số' : 'Để trống nếu không đổi'} />
+                  </label>
+                </>
+              )}
+              {error && <p role="alert" style={{ color: '#b91c1c', gridColumn: '1 / -1', margin: 0, fontSize: 12 }}>{error}</p>}
             </div>
-
-            {/* Footer Modal: Cố định bên dưới */}
-            <div style={{
-              padding: '14px 24px',
-              borderTop: '1px solid #e5e7eb',
-              display: 'flex',
-              gap: 10,
-              justifyContent: 'flex-end',
-              background: '#fafbfc',
-              flexShrink: 0
-            }}>
-              <button className="btn btn-secondary" onClick={() => setShowAdd(false)}>Hủy</button>
-              <button className="btn btn-primary" onClick={handleCreate}>Lưu hồ sơ nhân sự</button>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '14px 20px', borderTop: '1px solid #e5e7eb' }}>
+              {modal.mode === 'view' && (
+                <button onClick={() => setModal({ ...modal, mode: 'edit' })} style={{ marginRight: 'auto', height: 38, border: '1px solid #0ea5a0', color: '#047857', background: '#ecfdf5', borderRadius: 7, padding: '0 14px', cursor: 'pointer' }}>Chỉnh sửa</button>
+              )}
+              {modal.mode !== 'create' && modal.mode !== 'view' && (
+                <button onClick={() => void deleteEmployee()} disabled={saving} style={{ marginRight: 'auto', height: 38, border: '1px solid #fecaca', color: '#dc2626', background: '#fff', borderRadius: 7, padding: '0 14px', cursor: 'pointer' }}>Vô hiệu hóa</button>
+              )}
+              <button onClick={() => setModal(null)} style={{ height: 38, border: '1px solid #d1d5db', background: '#fff', borderRadius: 7, padding: '0 14px', cursor: 'pointer' }}>{isEditing ? 'Hủy' : 'Đóng'}</button>
+              {isEditing && <button onClick={() => void saveEmployee()} disabled={saving} style={{ height: 38, border: 0, background: '#0ea5a0', color: '#fff', borderRadius: 7, padding: '0 14px', fontWeight: 700, cursor: 'pointer' }}>{saving ? 'Đang lưu...' : 'Lưu hồ sơ'}</button>}
             </div>
           </div>
         </div>
       )}
-
     </div>
   )
 }

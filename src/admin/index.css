@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 @import 'tailwindcss';
 
 @theme inline {
@@ -30,7 +30,7 @@ html, body, #root {
 }
 
 body {
-  font-family: 'DM Sans', sans-serif;
+  font-family: 'Inter', sans-serif;
   background: #ffffff;
   color: #0f1117;
   -webkit-font-smoothing: antialiased;
@@ -355,4 +355,159 @@ input:focus, select:focus, textarea:focus {
 /* Schedule table cell hover cue */
 @media (hover: hover) {
   .tkb-cell:hover { background: #f0fdf4 !important; }
+}
+
+/* HQ dashboard type scale and responsive layout */
+.hq-dashboard {
+  max-width: 100%;
+  min-width: 0;
+  font-family: 'Inter', 'Segoe UI', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.hq-dashboard *,
+.hq-dashboard *::before,
+.hq-dashboard *::after {
+  min-width: 0;
+}
+
+.hq-dashboard button,
+.hq-dashboard input {
+  font-family: inherit !important;
+}
+
+.hq-dashboard button {
+  line-height: 1.35;
+}
+
+.hq-dashboard h1 {
+  font-size: clamp(20px, 1.8vw, 24px) !important;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.hq-dashboard [style*="font-size: 10px"],
+.hq-dashboard [style*="font-size: 10.5px"],
+.hq-dashboard [style*="font-size: 11px"],
+.hq-dashboard [style*="font-size: 11.5px"] {
+  font-size: 12px !important;
+}
+
+.hq-dashboard [style*="font-size: 12px"],
+.hq-dashboard [style*="font-size: 12.5px"] {
+  font-size: 13px !important;
+}
+
+.hq-dashboard__kpis {
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1.1fr)) !important;
+}
+
+.hq-dashboard__kpi-value {
+  font-size: clamp(20px, 2.1vw, 28px) !important;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.hq-dashboard__analytics {
+  grid-template-columns: minmax(0, 1.6fr) minmax(320px, 1fr) !important;
+}
+
+.hq-dashboard__operations {
+  grid-template-columns: minmax(260px, 1.2fr) minmax(0, 2fr) !important;
+}
+
+.hq-dashboard__branch-table {
+  min-width: 0;
+}
+
+.hq-dashboard__branch-table table {
+  min-width: 760px;
+}
+
+.hq-dashboard__bottom {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)) !important;
+}
+
+@media (max-width: 900px) {
+  .hq-dashboard {
+    padding: 16px !important;
+  }
+
+  .hq-dashboard__kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .hq-dashboard__kpis > div:first-child {
+    grid-column: 1 / -1;
+    grid-row: auto !important;
+  }
+
+  .hq-dashboard__analytics,
+  .hq-dashboard__operations {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .hq-dashboard__branch-table {
+    overflow-x: auto !important;
+  }
+}
+
+@media (max-width: 560px) {
+  .hq-dashboard {
+    padding: 12px !important;
+  }
+
+  .hq-dashboard__header {
+    align-items: flex-start !important;
+  }
+
+  .hq-dashboard__header > div {
+    width: 100%;
+  }
+
+  .hq-dashboard__filters {
+    width: 100%;
+    flex-wrap: wrap;
+    padding: 8px !important;
+  }
+
+  .hq-dashboard__quick-dates {
+    width: 100%;
+  }
+
+  .hq-dashboard__quick-dates button {
+    flex: 1;
+    padding: 6px 5px !important;
+  }
+
+  .hq-dashboard__date-divider {
+    display: none;
+  }
+
+  .hq-dashboard__date-range {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .hq-dashboard__date-range input[type="date"] {
+    flex: 1;
+    width: 0;
+    min-width: 0;
+    padding: 6px 4px !important;
+  }
+
+  .hq-dashboard__kpis,
+  .hq-dashboard__bottom {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .hq-dashboard__kpis > div:first-child {
+    grid-column: auto;
+  }
+
+  .hq-dashboard__kpi-value {
+    font-size: clamp(20px, 6vw, 26px) !important;
+  }
 }

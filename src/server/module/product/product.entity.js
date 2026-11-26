@@ -146,10 +146,6 @@ export class Product {
     }
 
     this.price = Number(data.price) || 0;
-    this.outputVatRate = data.outputVatRate !== undefined
-      ? Number(data.outputVatRate)
-      : (data.outputVatRate !== undefined ? Number(data.outputVatRate) : 8.0);
-
     this.type = data.type ?? data.productType ?? 'processed';
     this.imageUrl = (data.imageUrl ?? data.imageUrl)?.trim() || null;
     this.volume = data.volume !== undefined && data.volume !== null ? Number(data.volume) : null;
@@ -206,7 +202,6 @@ export class Product {
       code: this.code,
       name: this.name,
       price: this.price,
-      outputVatRate: this.outputVatRate,
       type: this.type,
       imageUrl: this.imageUrl,
       volume: this.volume,

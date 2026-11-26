@@ -4,15 +4,6 @@ export class Branch {
     this.code = (data.code ?? data.branchCode)?.trim() || null;
     this.name = (data.name ?? data.branchName)?.trim() || null;
     this.phoneNumber = (data.phoneNumber ?? data.phoneNumber)?.trim() || null;
-    this.taxCode = (data.taxCode ?? data.taxCode)?.trim() || null;
-    this.legalEntityName = (data.legalEntityName ?? data.legalEntityName)?.trim() || null;
-
-    this.taxDeclarationModel = data.taxDeclarationModel ?? data.taxDeclarationModel ?? 'DEDUCTION';
-    this.taxPeriodType = data.taxPeriodType ?? data.taxPeriodType ?? 'QUARTER';
-    this.defaultVatRate = data.defaultVatRate !== undefined 
-      ? Number(data.defaultVatRate) 
-      : (data.defaultVatRate !== undefined ? Number(data.defaultVatRate) : 8.0);
-    this.isPricesVatInclusive = data.isPricesVatInclusive ?? data.isPricesVatInclusive ?? true;
 
     this.defaultInitialBalance = data.defaultInitialBalance !== undefined 
       ? Number(data.defaultInitialBalance) 
@@ -33,27 +24,11 @@ export class Branch {
     this.deletedAt = rawDeleted ? new Date(rawDeleted) : null;
   }
 
-  static taxModels = Object.freeze({
-    DEDUCTION: 'DEDUCTION',
-    DIRECT: 'DIRECT',
-  });
-
-  static taxPeriods = Object.freeze({
-    QUARTER: 'QUARTER',
-    MONTH: 'MONTH',
-  });
-
   toJSON() {
     return {
       code: this.code,
       name: this.name,
       phoneNumber: this.phoneNumber,
-      taxCode: this.taxCode,
-      legalEntityName: this.legalEntityName,
-      taxDeclarationModel: this.taxDeclarationModel,
-      taxPeriodType: this.taxPeriodType,
-      defaultVatRate: this.defaultVatRate,
-      isPricesVatInclusive: this.isPricesVatInclusive,
       defaultInitialBalance: this.defaultInitialBalance,
       openingTime: this.openingTime,
       closingTime: this.closingTime,

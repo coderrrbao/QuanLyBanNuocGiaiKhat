@@ -1,4 +1,9 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
+import { apiRequest } from '../lib/api/client'
+import { ingredient as ingredientApi, product as productApi } from '../lib/api'
+import { productSizes, recipeDetails, recipes as recipeApi, semiProducts } from '../lib/api/resource'
+import type { IngredientRecord } from '../lib/api/ingredient'
+import type { RecipeDetailRecord, RecipeRecord, SemiProductRecord } from '../lib/api/resource'
 
 function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
 
@@ -26,6 +31,8 @@ const rawMaterials: RawMaterial[] = [
 
 interface SemiFinishedRecipe {
   id: string
+  recipeId?: number | null
+  semiProductId?: number
   code: string
   name: string
   batchOutput: number
@@ -36,6 +43,7 @@ interface SemiFinishedRecipe {
   ingredients: {
     materialId: string
     amount: number
+    detailId?: number
   }[]
 }
 
@@ -99,6 +107,10 @@ const initialSemiRecipes: SemiFinishedRecipe[] = [
 
 interface DrinkRecipe {
   id: string
+  productId?: number
+  categoryId?: number | null
+  recipeId?: number | null
+  sizeId?: number | null
   name: string
   category: string
   sellingPrice: number
@@ -108,6 +120,7 @@ interface DrinkRecipe {
     type: 'raw' | 'semi'
     id: string
     amount: number
+    detailId?: number
   }[]
 }
 
@@ -164,16 +177,103 @@ export default function Recipes() {
   const [activeTab, setActiveTab] = useState<'drinks' | 'semi'>('drinks')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedDrinkId, setSelectedDrinkId] = useState<string>(initialDrinks[0].id)
-  
-  const [semiRecipes, setSemiRecipes] = useState<SemiFinishedRecipe[]>(initialSemiRecipes)
-  const [drinkRecipes, setDrinkRecipes] = useState<DrinkRecipe[]>(initialDrinks)
+  const [selectedDrinkId, setSelectedDrinkId] = useState('')
+  const [rawMaterials, setRawMaterials] = useState<RawMaterial[]>([])
+  const [semiRecipes, setSemiRecipes] = useState<SemiFinishedRecipe[]>([])
+  const [drinkRecipes, setDrinkRecipes] = useState<DrinkRecipe[]>([])
+  const [recipeRecords, setRecipeRecords] = useState<RecipeRecord[]>([])
+  const [recipeDetailRecords, setRecipeDetailRecords] = useState<RecipeDetailRecord[]>([])
+  const [ingredientRecords, setIngredientRecords] = useState<IngredientRecord[]>([])
+  const [semiProductRecords, setSemiProductRecords] = useState<SemiProductRecord[]>([])
+  const [categoryRecords, setCategoryRecords] = useState<Array<{ categoryId: number; categoryName: string }>>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   // State Modal Sửa món nước
   const [editingDrink, setEditingDrink] = useState<DrinkRecipe | null>(null)
 
   // State Modal Sửa bán thành phẩm
   const [editingSemi, setEditingSemi] = useState<SemiFinishedRecipe | null>(null)
+
+  const reloadRecipes = async () => {
+    try {
+      const [products, ingredients, semiRecords, recipeRows, detailRows, categories, sizes] = await Promise.all([
+        productApi.findAll(),
+        ingredientApi.findAll(),
+        semiProducts.findAll(),
+        recipeApi.findAll(),
+        recipeDetails.findAll(),
+        apiRequest<Array<{ categoryId: number; categoryName: string }>>('catalog/categories'),
+        productSizes.findAll(),
+      ])
+      setIngredientRecords(ingredients)
+      setSemiProductRecords(semiRecords)
+      setRecipeRecords(recipeRows)
+      setRecipeDetailRecords(detailRows)
+      setCategoryRecords(categories)
+      setRawMaterials(ingredients.map(item => ({
+        id: String(item.ingredientId),
+        name: item.ingredientName,
+        unit: item.unit,
+        costPerUnit: Number(item.defaultUnitCost),
+      })))
+
+      const mappedSemi = semiRecords.map(semi => {
+        const recipe = recipeRows.find(row => row.targetType === 'semiProduct' && row.semiProductId === semi.semiProductId)
+        const details = recipe ? detailRows.filter(detail => detail.recipeId === recipe.recipeId && detail.componentType === 'INGREDIENT') : []
+        return {
+          id: String(semi.semiProductId),
+          recipeId: recipe?.recipeId ?? null,
+          semiProductId: semi.semiProductId,
+          code: semi.semiProductCode,
+          name: semi.semiProductName,
+          batchOutput: Number(semi.batchStandardOutput),
+          outputUnit: semi.outputUnit,
+          shelfLifeHours: Number(semi.shelfLifeHours),
+          prepTimeMinutes: semi.prepTimeMinutes,
+          storageGuide: semi.storageGuide ?? '',
+          ingredients: details.map(detail => ({
+            materialId: String(detail.ingredientId),
+            amount: Number(detail.quantity),
+            detailId: detail.recipeDetailId,
+          })),
+        }
+      })
+      const mappedDrinks = products.filter(product => product.productType === 'processed').map(product => {
+        const recipe = recipeRows.find(row => row.targetType === 'PRODUCT' && row.productId === product.productId)
+        const details = recipe ? detailRows.filter(detail => detail.recipeId === recipe.recipeId) : []
+        const size = sizes.find(row => row.productId === product.productId)
+        return {
+          id: String(product.productId),
+          productId: product.productId,
+          categoryId: product.categoryId,
+          recipeId: recipe?.recipeId ?? null,
+          sizeId: size?.sizeId ?? null,
+          name: product.productName,
+          category: categories.find(category => category.categoryId === product.categoryId)?.categoryName ?? 'Chưa phân loại',
+          size: size?.sizeName ?? (product.volume ? `${product.volume} ${product.unit}` : product.unit),
+          sellingPrice: Number(product.price),
+          imageUrl: product.imageUrl ?? '',
+          items: details.map(detail => ({
+            type: detail.componentType === 'semiProduct' ? 'semi' as const : 'raw' as const,
+            id: String(detail.componentType === 'semiProduct' ? detail.componentSemiProductId : detail.ingredientId),
+            amount: Number(detail.quantity),
+            detailId: detail.recipeDetailId,
+          })),
+        }
+      })
+      setSemiRecipes(mappedSemi)
+      setDrinkRecipes(mappedDrinks)
+      setSelectedDrinkId(previous => mappedDrinks.some(item => item.id === previous) ? previous : mappedDrinks[0]?.id ?? '')
+      setError('')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể tải dữ liệu công thức.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => { void reloadRecipes() }, [])
 
   // 1. Bản đồ giá vốn Bán thành phẩm
   const semiCostMap = useMemo(() => {
@@ -232,23 +332,201 @@ export default function Recipes() {
   const categories = ['all', ...Array.from(new Set(drinkRecipes.map(d => d.category)))]
 
   // Lưu chỉnh sửa món nước
-  const handleSaveDrinkEdit = () => {
+  const handleSaveDrinkEdit = async () => {
     if (!editingDrink) return
-    setDrinkRecipes(prev => prev.map(d => d.id === editingDrink.id ? editingDrink : d))
-    setEditingDrink(null)
+    setError('')
+    try {
+      const product = await productApi.findById(editingDrink.productId ?? Number(editingDrink.id))
+      await productApi.updateByCode(product.productCode, {
+        name: editingDrink.name.trim(),
+        categoryId: editingDrink.categoryId,
+        price: editingDrink.sellingPrice,
+      })
+
+      const recipe = editingDrink.recipeId
+        ? await recipeApi.update(editingDrink.recipeId, { note: 'Định lượng chuẩn', isActive: true })
+        : await recipeApi.create({
+          recipeCode: `RECIPE-${product.productCode}`,
+          targetType: 'PRODUCT',
+          productId: product.productId,
+          semiProductId: null,
+          note: 'Định lượng chuẩn',
+          isActive: true,
+        })
+
+      const sizePayload = {
+        productId: product.productId,
+        sizeName: editingDrink.size.trim(),
+        sizeCode: editingDrink.size.trim().toUpperCase().replace(/[^A-Z0-9]+/g, '-'),
+        extraPrice: 0,
+        ingredientPercentage: 100,
+      }
+      if (editingDrink.sizeId) await productSizes.update(editingDrink.sizeId, sizePayload)
+      else if (editingDrink.size.trim()) await productSizes.create(sizePayload)
+
+      const existing = recipeDetailRecords.filter(detail => detail.recipeId === recipe.recipeId)
+      const retainedIds = editingDrink.items.map(item => item.detailId).filter((id): id is number => id !== undefined)
+      await Promise.all([
+        ...editingDrink.items.map(item => {
+          const detail = {
+            recipeId: recipe.recipeId,
+            componentType: item.type === 'semi' ? 'semiProduct' as const : 'INGREDIENT' as const,
+            ingredientId: item.type === 'raw' ? Number(item.id) : null,
+            componentSemiProductId: item.type === 'semi' ? Number(item.id) : null,
+            quantity: item.amount,
+            lossPercentage: 0,
+            isOptional: false,
+          }
+          return item.detailId
+            ? recipeDetails.update(item.detailId, detail)
+            : recipeDetails.create(detail)
+        }),
+        ...existing.filter(detail => !retainedIds.includes(detail.recipeDetailId)).map(detail =>
+          recipeDetails.delete(detail.recipeDetailId),
+        ),
+      ])
+      setEditingDrink(null)
+      await reloadRecipes()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể lưu công thức món.')
+    }
   }
 
-  // Lưu chỉnh sửa bán thành phẩm
-  const handleSaveSemiEdit = () => {
+  const handleSaveSemiEdit = async () => {
     if (!editingSemi) return
-    setSemiRecipes(prev => prev.map(s => s.id === editingSemi.id ? editingSemi : s))
-    setEditingSemi(null)
+    setError('')
+    try {
+      const current = semiProductRecords.find(item => item.semiProductId === editingSemi.semiProductId)
+      if (!current) throw new Error('Không tìm thấy bán thành phẩm trong database.')
+      await semiProducts.update(current.semiProductId, {
+        semiProductCode: editingSemi.code.trim(),
+        semiProductName: editingSemi.name.trim(),
+        outputUnit: editingSemi.outputUnit,
+        batchStandardOutput: editingSemi.batchOutput,
+        shelfLifeHours: editingSemi.shelfLifeHours,
+        prepTimeMinutes: editingSemi.prepTimeMinutes,
+        storageGuide: editingSemi.storageGuide,
+      })
+      const recipe = editingSemi.recipeId
+        ? await recipeApi.update(editingSemi.recipeId, { note: 'Định lượng chuẩn', isActive: true })
+        : await recipeApi.create({
+          recipeCode: `RECIPE-${editingSemi.code}`,
+          targetType: 'semiProduct',
+          productId: null,
+          semiProductId: editingSemi.semiProductId,
+          note: 'Định lượng chuẩn',
+          isActive: true,
+        })
+      const existing = recipeDetailRecords.filter(detail => detail.recipeId === recipe.recipeId)
+      const retainedIds = editingSemi.ingredients.map(item => item.detailId).filter((id): id is number => id !== undefined)
+      await Promise.all([
+        ...editingSemi.ingredients.map(item => {
+          const detail = {
+            recipeId: recipe.recipeId,
+            componentType: 'INGREDIENT' as const,
+            ingredientId: Number(item.materialId),
+            componentSemiProductId: null,
+            quantity: item.amount,
+            lossPercentage: 0,
+            isOptional: false,
+          }
+          return item.detailId
+            ? recipeDetails.update(item.detailId, detail)
+            : recipeDetails.create(detail)
+        }),
+        ...existing.filter(detail => !retainedIds.includes(detail.recipeDetailId)).map(detail =>
+          recipeDetails.delete(detail.recipeDetailId),
+        ),
+      ])
+      setEditingSemi(null)
+      await reloadRecipes()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể lưu quy chuẩn bán thành phẩm.')
+    }
+  }
+
+  const handleDeleteDrinkRecipe = async (drink: DrinkRecipe) => {
+    if (!drink.recipeId || !window.confirm(`Xóa công thức của "${drink.name}"? Sản phẩm vẫn được giữ lại.`)) return
+    try {
+      await recipeApi.delete(drink.recipeId)
+      await reloadRecipes()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể xóa công thức món.')
+    }
+  }
+
+  const handleDeleteSemiProduct = async (semi: SemiFinishedRecipe) => {
+    if (!semi.semiProductId) return
+    if (!window.confirm(`Xóa bán thành phẩm "${semi.name}"?`)) return
+    try {
+      await semiProducts.delete(semi.semiProductId)
+      await reloadRecipes()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể xóa bán thành phẩm đang được tham chiếu.')
+    }
+  }
+
+  const handleCreateSemiProduct = async () => {
+    const code = `BTP-${Date.now()}`
+    try {
+      const semi = await semiProducts.create({
+        semiProductCode: code,
+        semiProductName: 'Bán thành phẩm mới',
+        outputUnit: 'g',
+        batchStandardOutput: 1000,
+        shelfLifeHours: 24,
+        prepTimeMinutes: 15,
+        storageGuide: '',
+        standardCostPerUnit: 0,
+        isActive: true,
+      })
+      const recipe = await recipeApi.create({
+        recipeCode: `RECIPE-${code}`,
+        targetType: 'semiProduct',
+        productId: null,
+        semiProductId: semi.semiProductId,
+        note: 'Định lượng chuẩn',
+        isActive: true,
+      })
+      setSemiProductRecords(previous => [...previous, semi])
+      setSemiRecipes(previous => [{
+        id: String(semi.semiProductId),
+        recipeId: recipe.recipeId,
+        semiProductId: semi.semiProductId,
+        code: semi.semiProductCode,
+        name: semi.semiProductName,
+        batchOutput: Number(semi.batchStandardOutput),
+        outputUnit: semi.outputUnit,
+        shelfLifeHours: Number(semi.shelfLifeHours),
+        prepTimeMinutes: semi.prepTimeMinutes,
+        storageGuide: semi.storageGuide ?? '',
+        ingredients: [],
+      }, ...previous])
+      setEditingSemi({
+        id: String(semi.semiProductId),
+        recipeId: recipe.recipeId,
+        semiProductId: semi.semiProductId,
+        code: semi.semiProductCode,
+        name: semi.semiProductName,
+        batchOutput: Number(semi.batchStandardOutput),
+        outputUnit: semi.outputUnit,
+        shelfLifeHours: Number(semi.shelfLifeHours),
+        prepTimeMinutes: semi.prepTimeMinutes,
+        storageGuide: semi.storageGuide ?? '',
+        ingredients: [],
+      })
+      setError('')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể tạo bán thành phẩm.')
+    }
   }
 
   return (
     <div style={{ padding: '18px 24px', color: '#1e293b', width: '100%', boxSizing: 'border-box' }}>
       
       {/* 1. Header cấp HQ */}
+      {error && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{error}</p>}
+      {loading && <p style={{ color: '#64748b', margin: '0 0 12px' }}>Đang tải công thức và danh mục...</p>}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -268,22 +546,16 @@ export default function Recipes() {
         <div style={{ display: 'flex', gap: 8 }}>
           <button
             onClick={() => {
-              const newId = `DR-0${drinkRecipes.length + 1}`
-              const newDrink: DrinkRecipe = {
-                id: newId,
-                name: 'Món nước mới',
-                category: 'Trà Sữa',
-                size: 'Size L (700ml)',
-                sellingPrice: 35000,
-                imageUrl: 'https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=500&auto=format&fit=crop&q=80',
-                items: [
-                  { type: 'semi', id: 'BTP-01', amount: 150 },
-                  { type: 'raw', id: 'RM-10', amount: 1 }
-                ]
+              if (activeTab === 'semi') {
+                void handleCreateSemiProduct()
+                return
               }
-              setDrinkRecipes([...drinkRecipes, newDrink])
-              setSelectedDrinkId(newId)
-              setEditingDrink(newDrink)
+              const productWithoutRecipe = drinkRecipes.find(drink => !drink.recipeId)
+              if (!productWithoutRecipe) {
+                window.alert('Hãy tạo sản phẩm dạng pha chế trong Thực đơn trước khi lập công thức.')
+                return
+              }
+              setEditingDrink({ ...productWithoutRecipe, items: [] })
             }}
             style={{
               background: '#00a884', color: '#fff', border: 'none', padding: '7px 14px',
@@ -291,7 +563,7 @@ export default function Recipes() {
               boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
             }}
           >
-            + Tạo Công Thức Mới
+            {activeTab === 'semi' ? '+ Tạo Bán Thành Phẩm' : '+ Tạo Công Thức Cho Sản Phẩm'}
           </button>
         </div>
       </div>
@@ -462,12 +734,22 @@ export default function Recipes() {
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: 11, color: '#64748b', fontWeight: 600 }}>Mã: {selectedDrink.id} · {selectedDrink.size}</span>
-                      <button
-                        onClick={() => setEditingDrink(JSON.parse(JSON.stringify(selectedDrink)))}
-                        style={{ background: '#00a884', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 5, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        Sửa công thức
-                      </button>
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          onClick={() => setEditingDrink(JSON.parse(JSON.stringify(selectedDrink)))}
+                          style={{ background: '#00a884', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 5, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Sửa công thức
+                        </button>
+                        {selectedDrink.recipeId && (
+                          <button
+                            onClick={() => void handleDeleteDrinkRecipe(selectedDrink)}
+                            style={{ background: '#fff', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 8px', borderRadius: 5, fontSize: 11, cursor: 'pointer' }}
+                          >
+                            Xóa
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div style={{ fontSize: 16, fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{selectedDrink.name}</div>
                     <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
@@ -637,15 +919,23 @@ export default function Recipes() {
                       </div>
                     </div>
 
-                    <button
-                      onClick={() => setEditingSemi(JSON.parse(JSON.stringify(semi)))}
-                      style={{
-                        background: '#f8fafc', border: '1px solid #cbd5e1', padding: '5px 12px',
-                        borderRadius: 5, fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#334155'
-                      }}
-                    >
-                      Cập nhật quy chuẩn
-                    </button>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button
+                        onClick={() => setEditingSemi(JSON.parse(JSON.stringify(semi)))}
+                        style={{
+                          background: '#f8fafc', border: '1px solid #cbd5e1', padding: '5px 12px',
+                          borderRadius: 5, fontSize: 11.5, fontWeight: 600, cursor: 'pointer', color: '#334155'
+                        }}
+                      >
+                        Cập nhật quy chuẩn
+                      </button>
+                      <button
+                        onClick={() => void handleDeleteSemiProduct(semi)}
+                        style={{ background: '#fff', color: '#dc2626', border: '1px solid #fecaca', padding: '5px 9px', borderRadius: 5, fontSize: 11, cursor: 'pointer' }}
+                      >
+                        Xóa
+                      </button>
+                    </div>
                   </div>
                 </div>
               )
@@ -682,13 +972,13 @@ export default function Recipes() {
                 <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 4 }}>Nhóm danh mục</label>
                 <select
                   value={editingDrink.category}
-                  onChange={e => setEditingDrink({ ...editingDrink, category: e.target.value })}
+                  onChange={e => {
+                    const category = categoryRecords.find(item => item.categoryName === e.target.value)
+                    setEditingDrink({ ...editingDrink, category: e.target.value, categoryId: category?.categoryId ?? null })
+                  }}
                   style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 5, background: '#fff' }}
                 >
-                  <option value="Trà Sữa">Trà Sữa</option>
-                  <option value="Trà Trái Cây">Trà Trái Cây</option>
-                  <option value="Macchiato">Macchiato</option>
-                  <option value="Cà Phê">Cà Phê</option>
+                  {categoryRecords.map(category => <option key={category.categoryId} value={category.categoryName}>{category.categoryName}</option>)}
                 </select>
               </div>
 

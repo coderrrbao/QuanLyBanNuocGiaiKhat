@@ -100,10 +100,6 @@ export const createProductSchema = z
     price: z
       .number({ requiredError: 'Giá bán không được để trống' })
       .min(0, 'Giá bán không được âm'),
-    outputVatRate: z
-      .number()
-      .min(0, 'Thuế suất VAT đầu ra không được âm')
-      .default(8.0),
     type: z.enum(['packaged', 'processed'], {
       errorMap: () => ({
         message: 'Loại sản phẩm phải là: packaged (đóng gói) hoặc processed (pha chế)',
@@ -151,7 +147,6 @@ export const updateProductSchema = z
       .transform((val) => val.toUpperCase())
       .nullish(),
     price: z.number().min(0, 'Giá bán không được âm').optional(),
-    outputVatRate: z.number().min(0, 'Thuế suất VAT không được âm').optional(),
     type: z.enum(['packaged', 'processed']).optional(),
     imageUrl: z.string().url('Đường dẫn ảnh không đúng định dạng URL').nullish(),
     volume: z.number().int('Dung tích phải là số nguyên').min(0, 'Dung tích không được âm').nullish(),

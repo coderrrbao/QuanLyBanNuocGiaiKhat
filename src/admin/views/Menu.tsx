@@ -1,5 +1,8 @@
-import React, { useState, ChangeEvent } from 'react'
-import { stores, storePrices } from '../data/mockData'
+import React, { useEffect, useState, ChangeEvent } from 'react'
+import { apiRequest, allowedToppings, branch as branchApi, product as productApi, storePrice as storePriceApi, topping as toppingApi } from '../lib/api'
+import type { ProductRecord, ProductInput } from '../lib/api/product'
+import type { ToppingRecord, ToppingSource } from '../lib/api/topping'
+import type { BranchProductPriceRecord } from '../lib/api/resource'
 
 function fmt(n: number) { 
   return n.toLocaleString('vi-VN') + '₫' 
@@ -17,6 +20,8 @@ export interface ToppingItem {
   itemType: 'semiProduct' | 'INGREDIENT'
   linkedItemName: string
   standardQuantity: number
+  semiProductId?: number | null
+  ingredientId?: number | null
   unit: string
   imagePreview: string
   imageFile?: File
@@ -26,11 +31,11 @@ export interface ToppingItem {
 export interface ProductItem {
   productId: number
   productCode: string
+  categoryId?: number | null
   productName: string
   categoryName: string
   price: number
   costEstimate: number
-  outputVatRate: number
   productType: 'processed' | 'packaged'
   imagePreview: string
   imageFile?: File
@@ -103,7 +108,6 @@ const initialProducts: ProductItem[] = [
     categoryName: 'Trà Sữa',
     price: 35000,
     costEstimate: 11200,
-    outputVatRate: 8.00,
     productType: 'processed',
     volume: 700,
     unit: 'ml',
@@ -118,7 +122,6 @@ const initialProducts: ProductItem[] = [
     categoryName: 'Trà Trái Cây',
     price: 39000,
     costEstimate: 12500,
-    outputVatRate: 8.00,
     productType: 'processed',
     volume: 700,
     unit: 'ml',
@@ -133,7 +136,6 @@ const initialProducts: ProductItem[] = [
     categoryName: 'Đóng Chai',
     price: 10000,
     costEstimate: 4200,
-    outputVatRate: 8.00,
     productType: 'packaged',
     volume: 500,
     unit: 'chai',
@@ -143,7 +145,46 @@ const initialProducts: ProductItem[] = [
   }
 ]
 
-const retailStores = stores.filter(s => s.type === 'retail')
+type CategoryRecord = { categoryId: number; categoryName: string }
+
+function mapProduct(record: ProductRecord, categories: CategoryRecord[], supplement?: ProductItem): ProductItem {
+  const mock = supplement ?? initialProducts.find(item => item.productId === record.productId)
+  return {
+    productId: record.productId,
+    productCode: record.productCode,
+    productName: record.productName,
+    categoryId: record.categoryId,
+    categoryName: categories.find(category => category.categoryId === record.categoryId)?.categoryName ?? mock?.categoryName ?? 'Chưa phân loại',
+    price: Number(record.price),
+    costEstimate: mock?.costEstimate ?? 0,
+    productType: record.productType,
+    imagePreview: record.imageUrl ?? mock?.imagePreview ?? '',
+    volume: record.volume ?? 0,
+    unit: record.unit,
+    isActive: record.processingStatus === 'active',
+    allowedToppingIds: mock?.allowedToppingIds ?? [],
+  }
+}
+
+function mapTopping(record: ToppingRecord, sources: ToppingSource[], supplement?: ToppingItem): ToppingItem {
+  const sourceId = record.itemType === 'semiProduct' ? record.semiProductId : record.ingredientId
+  const source = sources.find(item => item.id === sourceId && item.itemType === record.itemType)
+  const mock = supplement ?? initialToppings.find(item => item.toppingId === record.toppingId)
+  return {
+    toppingId: record.toppingId,
+    toppingCode: record.toppingCode,
+    toppingName: record.toppingName,
+    price: Number(record.price),
+    itemType: record.itemType,
+    linkedItemName: source?.name ?? mock?.linkedItemName ?? '',
+    standardQuantity: Number(record.standardQuantity),
+    unit: source?.unit ?? mock?.unit ?? '',
+    imagePreview: mock?.imagePreview ?? '',
+    semiProductId: record.semiProductId,
+    ingredientId: record.ingredientId,
+    isActive: record.isActive,
+  }
+}
 
 interface Props {
   storeId?: number
@@ -155,24 +196,92 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
 
-  const [productsList, setProductsList] = useState<ProductItem[]>(initialProducts)
-  const [toppingsList, setToppingsList] = useState<ToppingItem[]>(initialToppings)
+  const [productsList, setProductsList] = useState<ProductItem[]>([])
+  const [toppingsList, setToppingsList] = useState<ToppingItem[]>([])
+  const [categoriesFromApi, setCategoriesFromApi] = useState<CategoryRecord[]>([])
+  const [toppingSources, setToppingSources] = useState<ToppingSource[]>([])
+  const [retailStores, setRetailStores] = useState<Array<{ id: number; name: string; code: string }>>([])
+  const [loadingCatalog, setLoadingCatalog] = useState(true)
+  const [apiError, setApiError] = useState('')
 
-  const [selectedProductId, setSelectedProductId] = useState<number>(initialProducts[0].productId)
-  const [selectedToppingId, setSelectedToppingId] = useState<number>(initialToppings[0].toppingId)
+  const [selectedProductId, setSelectedProductId] = useState<number>(0)
+  const [selectedToppingId, setSelectedToppingId] = useState<number>(0)
 
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null)
   const [editingTopping, setEditingTopping] = useState<ToppingItem | null>(null)
 
   // State giá theo từng cửa hàng (Key: `storeId-productId`)
-  const [selectedPriceStore, setSelectedPriceStore] = useState<number>(storeId || (retailStores[0]?.id ?? 2))
-  const [storeCustomPrices, setStoreCustomPrices] = useState<Record<string, number>>(() => {
-    const overrides: Record<string, number> = {}
-    storePrices.forEach(sp => {
-      overrides[`${sp.storeId}-${sp.productId}`] = sp.price
-    })
-    return overrides
-  })
+  const [selectedPriceStore, setSelectedPriceStore] = useState<number>(storeId)
+  const [storeCustomPrices, setStoreCustomPrices] = useState<Record<string, number>>({})
+  const [savedPriceRows, setSavedPriceRows] = useState<Record<string, BranchProductPriceRecord>>({})
+
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      productApi.findAll(),
+      toppingApi.findAll(),
+      toppingApi.findSources(),
+      apiRequest<CategoryRecord[]>('catalog/categories'),
+      allowedToppings.findAll(),
+      branchApi.findAll({ type: 'retail', limit: 100 }),
+    ])
+      .then(([products, toppings, sources, categories, toppingLinks, branches]) => {
+        if (!active) return
+        setCategoriesFromApi(categories)
+        setToppingSources(sources)
+        setRetailStores(branches.data.map(({ id, name, code }) => ({ id, name, code })))
+        const mappedProducts = products.map(record => mapProduct(record, categories))
+        toppingLinks.forEach(link => {
+          const item = mappedProducts.find(product => product.productId === link.productId)
+          if (item) item.allowedToppingIds.push(link.toppingId)
+        })
+        const mappedToppings = toppings.map(record => mapTopping(record, sources))
+        setProductsList(mappedProducts)
+        setToppingsList(mappedToppings)
+        setSelectedProductId(mappedProducts[0]?.productId ?? 0)
+        setSelectedToppingId(mappedToppings[0]?.toppingId ?? 0)
+        if (!branches.data.some(branch => branch.id === storeId) && branches.data[0]) {
+          setSelectedPriceStore(branches.data[0].id)
+        }
+        setApiError('')
+      })
+      .catch(reason => {
+        if (active) setApiError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu thực đơn.')
+      })
+      .finally(() => {
+        if (active) setLoadingCatalog(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    storePriceApi.findAll({ storeId: selectedPriceStore })
+      .then(records => {
+        if (!active) return
+        setSavedPriceRows(previous => {
+          const next = Object.fromEntries(
+            Object.entries(previous).filter(([key]) => !key.startsWith(`${selectedPriceStore}-`)),
+          )
+          records.forEach(record => {
+            next[`${record.branchId}-${record.productId}`] = record
+          })
+          return next
+        })
+        setStoreCustomPrices(previous => {
+          const next = { ...previous }
+          Object.keys(next).filter(key => key.startsWith(`${selectedPriceStore}-`)).forEach(key => delete next[key])
+          records.forEach(record => {
+            next[`${record.branchId}-${record.productId}`] = Number(record.customPrice)
+          })
+          return next
+        })
+      })
+      .catch(reason => {
+        if (active) setApiError(reason instanceof Error ? reason.message : 'Không tải được bảng giá chi nhánh.')
+      })
+    return () => { active = false }
+  }, [selectedPriceStore])
 
   const categories = ['all', ...Array.from(new Set(productsList.map(p => p.categoryName)))]
   const currentProduct = productsList.find(p => p.productId === selectedProductId) || productsList[0]
@@ -204,16 +313,97 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
     }
   }
 
-  const handleSaveProduct = () => {
+  const handleSaveProduct = async () => {
     if (!editingProduct) return
-    setProductsList(prev => prev.map(p => p.productId === editingProduct.productId ? editingProduct : p))
-    setEditingProduct(null)
+    setApiError('')
+    const payload: ProductInput = {
+      productCode: editingProduct.productCode,
+      name: editingProduct.productName.trim(),
+      categoryId: editingProduct.categoryId,
+      price: editingProduct.price,
+      type: editingProduct.productType,
+      ...(editingProduct.imagePreview.startsWith('http') && { imageUrl: editingProduct.imagePreview }),
+      volume: editingProduct.volume || null,
+      unit: editingProduct.unit,
+      processingStatus: editingProduct.isActive ? 'active' : 'hidden',
+    }
+    try {
+      const record = editingProduct.productId < 0
+        ? await productApi.create(payload)
+        : await productApi.updateByCode(editingProduct.productCode, payload)
+      const saved = mapProduct(record, categoriesFromApi, editingProduct)
+      const currentLinks = await allowedToppings.findAll()
+      const existingIds = currentLinks.filter(link => link.productId === record.productId).map(link => link.toppingId)
+      const selectedIds = editingProduct.allowedToppingIds.filter(id => id > 0)
+      await Promise.all([
+        ...selectedIds.filter(id => !existingIds.includes(id)).map(toppingId =>
+          allowedToppings.create({ productId: record.productId, toppingId }),
+        ),
+        ...existingIds.filter(id => !selectedIds.includes(id)).map(toppingId =>
+          allowedToppings.delete(`${record.productId},${toppingId}`),
+        ),
+      ])
+      saved.allowedToppingIds = selectedIds
+      setProductsList(previous => editingProduct.productId < 0
+        ? [...previous, saved]
+        : previous.map(item => item.productId === editingProduct.productId ? saved : item))
+      setSelectedProductId(saved.productId)
+      setEditingProduct(null)
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không lưu được sản phẩm.')
+    }
   }
 
-  const handleSaveTopping = () => {
+  const handleSaveTopping = async () => {
     if (!editingTopping) return
-    setToppingsList(prev => prev.map(t => t.toppingId === editingTopping.toppingId ? editingTopping : t))
-    setEditingTopping(null)
+    setApiError('')
+    try {
+      const payload = {
+        toppingCode: editingTopping.toppingCode,
+        name: editingTopping.toppingName.trim(),
+        price: editingTopping.price,
+        itemType: editingTopping.itemType,
+        semiProductId: editingTopping.itemType === 'semiProduct' ? editingTopping.semiProductId ?? null : null,
+        ingredientId: editingTopping.itemType === 'INGREDIENT' ? editingTopping.ingredientId ?? null : null,
+        standardQuantity: editingTopping.standardQuantity,
+        isActive: editingTopping.isActive,
+      }
+      const record = editingTopping.toppingId < 0
+        ? await toppingApi.create(payload)
+        : await toppingApi.updateByCode(editingTopping.toppingCode, payload)
+      const saved = mapTopping(record, toppingSources, editingTopping)
+      setToppingsList(previous => editingTopping.toppingId < 0
+        ? [...previous, saved]
+        : previous.map(item => item.toppingId === editingTopping.toppingId ? saved : item))
+      setSelectedToppingId(saved.toppingId)
+      setEditingTopping(null)
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không lưu được topping.')
+    }
+  }
+
+  const handleDeleteProduct = async (item: ProductItem) => {
+    if (!window.confirm(`Xóa sản phẩm "${item.productName}"?`)) return
+    try {
+      await productApi.deleteByCode(item.productCode)
+      const next = productsList.filter(product => product.productId !== item.productId)
+      setProductsList(next)
+      setSelectedProductId(next[0]?.productId ?? 0)
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không xóa được sản phẩm.')
+    }
+  }
+
+  const handleDeleteTopping = async (item: ToppingItem) => {
+    if (!window.confirm(`Xóa topping "${item.toppingName}"?`)) return
+    try {
+      await toppingApi.deleteByCode(item.toppingCode)
+      const next = toppingsList.filter(topping => topping.toppingId !== item.toppingId)
+      setToppingsList(next)
+      setSelectedToppingId(next[0]?.toppingId ?? 0)
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không xóa được topping.')
+    }
   }
 
   const handlePriceChange = (productId: number, newPrice: number) => {
@@ -227,22 +417,69 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
     if (np > 0) setStoreCustomPrices(prev => ({ ...prev, [key]: np }))
   }
 
-  const handleResetSinglePrice = (productId: number) => {
+  const handleResetSinglePrice = async (productId: number) => {
     const key = `${selectedPriceStore}-${productId}`
-    setStoreCustomPrices(prev => {
-      const next = { ...prev }
-      delete next[key]
-      return next
-    })
-  }
-
-  const handleResetAllPrices = () => {
-    if (confirm(`Khôi phục tất cả món tại ${currentStoreInfo?.name} về đúng giá chuẩn HQ?`)) {
-      setStoreCustomPrices(prev => {
-        const next = { ...prev }
-        productsList.forEach(p => delete next[`${selectedPriceStore}-${p.productId}`])
+    const saved = savedPriceRows[key]
+    try {
+      if (saved) await storePriceApi.deleteByStoreAndProduct(selectedPriceStore, productId)
+      setSavedPriceRows(previous => {
+        const next = { ...previous }
+        delete next[key]
         return next
       })
+      setStoreCustomPrices(previous => {
+        const next = { ...previous }
+        delete next[key]
+        return next
+      })
+      setApiError('')
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không thể khôi phục giá chuẩn.')
+    }
+  }
+
+  const handleResetAllPrices = async () => {
+    if (!window.confirm(`Khôi phục tất cả món tại ${currentStoreInfo?.name} về đúng giá chuẩn HQ?`)) return
+    const keys = Object.keys(savedPriceRows).filter(key => key.startsWith(`${selectedPriceStore}-`))
+    setStoreCustomPrices(prev => {
+      const next = { ...prev }
+      Object.keys(next).filter(key => key.startsWith(`${selectedPriceStore}-`)).forEach(key => delete next[key])
+      return next
+    })
+    try {
+      await Promise.all(keys.map(key => {
+        const productId = Number(key.slice(`${selectedPriceStore}-`.length))
+        return storePriceApi.deleteByStoreAndProduct(selectedPriceStore, productId)
+      }))
+      setSavedPriceRows(previous => {
+        const next = { ...previous }
+        keys.forEach(key => delete next[key])
+        return next
+      })
+      setApiError('')
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không thể khôi phục bảng giá.')
+    }
+  }
+
+  const handleSavePrices = async () => {
+    try {
+      const requests = productsList.flatMap(product => {
+        const key = `${selectedPriceStore}-${product.productId}`
+        const price = storeCustomPrices[key]
+        if (price === undefined) return []
+        return [storePriceApi.setPrice(selectedPriceStore, product.productId, price)]
+      })
+      const saved = await Promise.all(requests)
+      setSavedPriceRows(previous => {
+        const next = { ...previous }
+        saved.forEach(record => { next[`${record.branchId}-${record.productId}`] = record })
+        return next
+      })
+      setApiError('')
+      window.alert(`Đã lưu bảng giá chi nhánh ${currentStoreInfo?.name ?? ''}.`)
+    } catch (reason) {
+      setApiError(reason instanceof Error ? reason.message : 'Không lưu được bảng giá.')
     }
   }
 
@@ -270,15 +507,15 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
           {activeTab === 'products' && (
             <button
               onClick={() => {
-                const newId = productsList.length + 1
+                const newId = -Date.now()
                 const newProd: ProductItem = {
                   productId: newId,
-                  productCode: `PRD0000${newId}`,
+                  productCode: `PRD-${Date.now()}`,
                   productName: 'Món nước mới',
-                  categoryName: 'Trà Sữa',
+                  categoryId: categoriesFromApi[0]?.categoryId ?? null,
+                  categoryName: categoriesFromApi[0]?.categoryName ?? 'Chưa phân loại',
                   price: 35000,
                   costEstimate: 11000,
-                  outputVatRate: 8.00,
                   productType: 'processed',
                   volume: 700,
                   unit: 'ml',
@@ -286,7 +523,6 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                   isActive: true,
                   allowedToppingIds: [1]
                 }
-                setProductsList([...productsList, newProd])
                 setSelectedProductId(newId)
                 setEditingProduct(newProd)
               }}
@@ -299,20 +535,22 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
           {activeTab === 'toppings' && (
             <button
               onClick={() => {
-                const newId = toppingsList.length + 1
+                const newId = -Date.now()
+                const source = toppingSources.find(item => item.itemType === 'semiProduct')
                 const newTop: ToppingItem = {
                   toppingId: newId,
-                  toppingCode: `TOP000${newId}`,
+                  toppingCode: `TOP-${Date.now()}`,
                   toppingName: 'Topping mới',
                   price: 6000,
                   itemType: 'semiProduct',
-                  linkedItemName: 'BTP Trân châu thạch',
+                  linkedItemName: source?.name ?? '',
                   standardQuantity: 30,
-                  unit: 'g',
+                  unit: source?.unit ?? '',
                   imagePreview: 'https://images.unsplash.com/photo-1541658016709-82535e94bc69?w=400&auto=format&fit=crop&q=80',
+                  semiProductId: source?.id ?? null,
+                  ingredientId: null,
                   isActive: true
                 }
-                setToppingsList([...toppingsList, newTop])
                 setSelectedToppingId(newId)
                 setEditingTopping(newTop)
               }}
@@ -323,6 +561,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
           )}
         </div>
       </div>
+
+      {apiError && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{apiError}</p>}
+      {loadingCatalog && <p style={{ color: '#64748b', margin: '0 0 12px' }}>Đang tải dữ liệu thực đơn...</p>}
 
       {/* 2. Thanh Tabs Điều Hướng & Bộ Lọc */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#fff', padding: '6px 10px', borderRadius: 8, border: '1px solid #e2e8f0', marginBottom: 14, flexWrap: 'wrap', gap: 8 }}>
@@ -464,13 +705,21 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                   <img src={currentProduct.imagePreview} alt={currentProduct.productName} style={{ width: 68, height: 68, borderRadius: 6, objectFit: 'cover' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentProduct.productCode} · Thuế VAT: {currentProduct.outputVatRate}%</span>
-                      <button
-                        onClick={() => setEditingProduct(JSON.parse(JSON.stringify(currentProduct)))}
-                        style={{ background: '#00a884', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        Sửa món
-                      </button>
+                      <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentProduct.productCode}</span>
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          onClick={() => setEditingProduct(JSON.parse(JSON.stringify(currentProduct)))}
+                          style={{ background: '#00a884', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Sửa món
+                        </button>
+                        <button
+                          onClick={() => void handleDeleteProduct(currentProduct)}
+                          style={{ background: '#fff', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 8px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}
+                        >
+                          Xóa
+                        </button>
+                      </div>
                     </div>
                     <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{currentProduct.productName}</div>
                     <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>
@@ -571,12 +820,20 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentTopping.toppingCode}</span>
-                      <button
-                        onClick={() => setEditingTopping(JSON.parse(JSON.stringify(currentTopping)))}
-                        style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                      >
-                        Sửa Topping
-                      </button>
+                      <div style={{ display: 'flex', gap: 5 }}>
+                        <button
+                          onClick={() => setEditingTopping(JSON.parse(JSON.stringify(currentTopping)))}
+                          style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Sửa Topping
+                        </button>
+                        <button
+                          onClick={() => void handleDeleteTopping(currentTopping)}
+                          style={{ background: '#fff', color: '#dc2626', border: '1px solid #fecaca', padding: '4px 8px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}
+                        >
+                          Xóa
+                        </button>
+                      </div>
                     </div>
                     <div style={{ fontSize: 15, fontWeight: 800, color: '#0f172a', marginTop: 2 }}>{currentTopping.toppingName}</div>
                     <div style={{ fontSize: 11.5, color: '#64748b', marginTop: 2 }}>
@@ -648,7 +905,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                 </button>
               )}
               <button
-                onClick={() => alert(`Đã lưu và đồng bộ bảng giá xuống quầy POS ${currentStoreInfo?.name}!`)}
+                onClick={() => void handleSavePrices()}
                 style={{ background: '#00a884', color: '#fff', border: 'none', borderRadius: 5, padding: '5px 12px', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
               >
                 💾 Lưu Bảng Giá
@@ -848,14 +1105,19 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Danh mục</label>
                 <select
-                  value={editingProduct.categoryName}
-                  onChange={e => setEditingProduct({ ...editingProduct, categoryName: e.target.value })}
+                  value={editingProduct.categoryId ?? ''}
+                  onChange={e => {
+                    const category = categoriesFromApi.find(item => item.categoryId === Number(e.target.value))
+                    setEditingProduct({
+                      ...editingProduct,
+                      categoryId: category?.categoryId ?? null,
+                      categoryName: category?.categoryName ?? 'Chưa phân loại',
+                    })
+                  }}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
                 >
-                  <option value="Trà Sữa">Trà Sữa</option>
-                  <option value="Trà Trái Cây">Trà Trái Cây</option>
-                  <option value="Đóng Chai">Đóng Chai</option>
-                  <option value="Cà Phê">Cà Phê</option>
+                  <option value="">Chưa phân loại</option>
+                  {categoriesFromApi.map(category => <option key={category.categoryId} value={category.categoryId}>{category.categoryName}</option>)}
                 </select>
               </div>
 
@@ -879,15 +1141,6 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                 />
               </div>
 
-              <div>
-                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>VAT (%)</label>
-                <input
-                  type="number"
-                  value={editingProduct.outputVatRate}
-                  onChange={e => setEditingProduct({ ...editingProduct, outputVatRate: parseFloat(e.target.value) || 0 })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
-                />
-              </div>
             </div>
 
             <div style={{ fontSize: 11, fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', marginBottom: 6 }}>
@@ -1000,7 +1253,18 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Nguồn trừ kho</label>
                 <select
                   value={editingTopping.itemType}
-                  onChange={e => setEditingTopping({ ...editingTopping, itemType: e.target.value as any })}
+                  onChange={e => {
+                    const itemType = e.target.value as ToppingItem['itemType']
+                    const source = toppingSources.find(item => item.itemType === itemType)
+                    setEditingTopping({
+                      ...editingTopping,
+                      itemType,
+                      linkedItemName: source?.name ?? '',
+                      unit: source?.unit ?? '',
+                      semiProductId: itemType === 'semiProduct' ? source?.id ?? null : null,
+                      ingredientId: itemType === 'INGREDIENT' ? source?.id ?? null : null,
+                    })
+                  }}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
                 >
                   <option value="semiProduct">Bán Thành Phẩm (BTP Nấu)</option>
@@ -1010,12 +1274,25 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Mặt hàng kho liên kết</label>
-                <input
-                  type="text"
-                  value={editingTopping.linkedItemName}
-                  onChange={e => setEditingTopping({ ...editingTopping, linkedItemName: e.target.value })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
-                />
+                <select
+                  value={editingTopping.itemType === 'semiProduct' ? editingTopping.semiProductId ?? '' : editingTopping.ingredientId ?? ''}
+                  onChange={e => {
+                    const source = toppingSources.find(item => item.itemType === editingTopping.itemType && item.id === Number(e.target.value))
+                    setEditingTopping({
+                      ...editingTopping,
+                      linkedItemName: source?.name ?? '',
+                      unit: source?.unit ?? '',
+                      semiProductId: editingTopping.itemType === 'semiProduct' ? source?.id ?? null : null,
+                      ingredientId: editingTopping.itemType === 'INGREDIENT' ? source?.id ?? null : null,
+                    })
+                  }}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
+                >
+                  <option value="">Chọn mặt hàng kho</option>
+                  {toppingSources.filter(source => source.itemType === editingTopping.itemType).map(source =>
+                    <option key={source.id} value={source.id}>{source.name}</option>,
+                  )}
+                </select>
               </div>
             </div>
 

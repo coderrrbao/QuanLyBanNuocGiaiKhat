@@ -16,19 +16,6 @@ export const createBranchSchema = z.object({
     .min(5, 'Địa chỉ chi nhánh phải có ít nhất 5 ký tự'),
 
   phoneNumber: z.string().trim().regex(phoneRegex, 'Số điện thoại chi nhánh không hợp lệ').nullish(),
-  taxCode: z.string().trim().max(50, 'Mã số thuế không quá 50 ký tự').nullish(),
-  legalEntityName: z.string().trim().max(255).nullish(),
-
-  taxDeclarationModel: z.enum(['DEDUCTION', 'DIRECT'], {
-    errorMap: () => ({ message: 'Phương pháp tính thuế phải là DEDUCTION hoặc DIRECT' }),
-  }).default('DEDUCTION'),
-
-  taxPeriodType: z.enum(['QUARTER', 'MONTH'], {
-    errorMap: () => ({ message: 'Kỳ kê khai thuế phải là QUARTER hoặc MONTH' }),
-  }).default('QUARTER'),
-
-  defaultVatRate: z.number().min(0, 'Thuế suất VAT mặc định không được âm').default(8.0),
-  isPricesVatInclusive: z.boolean().default(true),
 
   defaultInitialBalance: z.number().min(0, 'Tiền đầu ca mặc định không được âm').default(0),
 
@@ -51,12 +38,6 @@ export const updateBranchSchema = z
     name: z.string().trim().min(2).max(255).optional(),
     address: z.string().trim().min(5).optional(),
     phoneNumber: z.string().trim().regex(phoneRegex).nullish(),
-    taxCode: z.string().trim().max(50).nullish(),
-    legalEntityName: z.string().trim().max(255).nullish(),
-    taxDeclarationModel: z.enum(['DEDUCTION', 'DIRECT']).optional(),
-    taxPeriodType: z.enum(['QUARTER', 'MONTH']).optional(),
-    defaultVatRate: z.number().min(0).optional(),
-    isPricesVatInclusive: z.boolean().optional(),
     defaultInitialBalance: z.number().min(0).optional(),
     openingTime: z.string().regex(timeRegex).optional(),
     closingTime: z.string().regex(timeRegex).optional(),

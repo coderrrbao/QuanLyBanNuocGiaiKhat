@@ -15,7 +15,14 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "cross-env NODE_OPTIONS=\"--experimental-vm-modules\" jest"
+    "test": "cross-env NODE_OPTIONS=\"--experimental-vm-modules\" jest",
+    "server:dev": "npm --prefix src/server run dev",
+    "server:build": "npm --prefix src/server run build",
+    "server:start": "npm --prefix src/server run start",
+    "admin:dev": "npm --prefix src/admin run dev",
+    "admin:build": "npm --prefix src/admin run build",
+    "pos:dev": "npm --prefix src/pos run dev",
+    "pos:build": "npm --prefix src/pos run build"
   },
   "keywords": [],
   "author": "",

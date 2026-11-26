@@ -77,10 +77,10 @@ export class ProductRepository {
   create = async (productData, client = db) => {
     const query = `
       INSERT INTO product (
-        product_code, product_name, category_id, price, output_vat_rate,
+        product_code, product_name, category_id, price,
         product_type, image_url, volume, unit, processing_status
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *;
     `;
     const { rows } = await client.query(query, [
@@ -88,7 +88,6 @@ export class ProductRepository {
       productData.name,
       productData.categoryId || null,
       productData.price,
-      productData.outputVatRate,
       productData.type,
       productData.imageUrl || null,
       productData.volume || null,
@@ -277,14 +276,13 @@ export class ProductRepository {
         product_name = COALESCE($1, product_name),
         category_id = CASE WHEN $2 THEN $3 ELSE category_id END,
         price = COALESCE($4, price),
-        output_vat_rate = COALESCE($5, output_vat_rate),
-        product_type = COALESCE($6, product_type),
-        image_url = COALESCE($7, image_url),
-        volume = COALESCE($8, volume),
-        unit = COALESCE($9, unit),
-        processing_status = COALESCE($10, processing_status),
+        product_type = COALESCE($5, product_type),
+        image_url = COALESCE($6, image_url),
+        volume = COALESCE($7, volume),
+        unit = COALESCE($8, unit),
+        processing_status = COALESCE($9, processing_status),
         updated_at = CURRENT_TIMESTAMP
-      WHERE product_code = $11 AND deleted_at IS NULL
+      WHERE product_code = $10 AND deleted_at IS NULL
       RETURNING *;
     `;
     const { rows } = await client.query(query, [
@@ -292,7 +290,6 @@ export class ProductRepository {
       updateData.hasCategoryId ?? false,
       updateData.categoryId ?? null,
       updateData.price ?? null,
-      updateData.outputVatRate ?? null,
       updateData.type ?? null,
       updateData.imageUrl ?? null,
       updateData.volume ?? null,

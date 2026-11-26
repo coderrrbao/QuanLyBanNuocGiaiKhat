@@ -6,8 +6,6 @@ export class Invoice {
 
         this.branchId = data.branchId;
         this.branchName = data.branchName || null;
-        this.branchTaxCode = data.branchTaxCode || null;
-        this.terminalId = data.terminalId || null;
         this.shiftId = data.shiftId || null;
         this.employeeId = data.employeeId || null;
         this.customerId = data.customerId || null;
@@ -29,7 +27,6 @@ export class Invoice {
         // Tiền tệ & Giá trị thanh toán
         this.totalAmount = Number(data.totalAmount || 0);
         this.discountAmount = Number(data.discountAmount || 0);
-        // Khớp hoàn toàn với STORED column: totalAmount - discountAmount
         this.finalAmount = Number(
             data.finalAmount ?? (this.totalAmount - this.discountAmount)
         );

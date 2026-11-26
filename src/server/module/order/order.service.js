@@ -94,13 +94,17 @@ export class OrderService {
             detal: invoiceDetals
         });
 
-        const promotionAutoAvaiables = this.#promotionService.getPromotionAutoAvaiables;
+        const resuit = await this.#promotionService.caculationDiscount(invoice,customer.membershipTier);
 
-        const discountedPriceByTier = caculationDiscountByTier(customer, invoice);
-        const discountedPriceByPromotionAuto = caculatorDiscountByPromotionAuto(invoice, promotionAutoAvaiables);
+        invoice.discountAmount = resuit.discoundtAmount;
+        invoice.appliedDiscountSource = resuit.appliedDiscountSource;
 
-        //////// 
+        const appliedPromotion = resuit.promotion;
 
+        await Promise.all(this.#invoiceService.create(invoice);)
+        await 
+
+        this.#customerService.updateTier(customer);
     }
 
 }

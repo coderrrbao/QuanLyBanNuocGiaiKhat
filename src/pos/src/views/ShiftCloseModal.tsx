@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { shift } from '../lib/api';
 
 interface Props {
   onClose: () => void;
@@ -7,23 +8,54 @@ interface Props {
 
 export default function ShiftCloseModal({ onClose, onConfirm }: Props) {
   const [cashAmount, setCashAmount] = useState('');
-  const [transferAmount, setTransferAmount] = useState('');
   const [note, setNote] = useState('');
   const [confirmed, setConfirmed] = useState(false);
+  const [apiError, setApiError] = useState('');
+  const [summary, setSummary] = useState<{
+    revenue: number
+    cash: number
+    transfer: number
+    orders: number
+    expectedCash: number
+  } | null>(null);
 
-  const systemRevenue = 1135000;
-  const systemCash = 780000;
-  const systemTransfer = 355000;
-  const systemOrders = 37;
+  useEffect(() => {
+    let active = true;
+    shift.getCurrentSummary()
+      .then(result => {
+        if (!active) return;
+        setSummary({
+          revenue: Number(result.revenue),
+          cash: Number(result.cash),
+          transfer: Number(result.bankTurnover),
+          orders: Number(result.orderCount),
+          expectedCash: Number(result.expectedCash),
+        });
+      })
+      .catch(error => { if (active) setApiError(error instanceof Error ? error.message : 'Không tải được tổng kết ca.'); });
+    return () => { active = false; };
+  }, []);
+
+  const systemRevenue = summary?.revenue ?? 0;
+  const systemCash = summary?.cash ?? 0;
+  const systemTransfer = summary?.transfer ?? 0;
+  const systemOrders = summary?.orders ?? 0;
 
   const actualCash = Number(cashAmount) || 0;
-  const actualTransfer = Number(transferAmount) || 0;
-  const actualTotal = actualCash + actualTransfer;
-  const diff = actualTotal - systemRevenue;
+  const diff = actualCash - (summary?.expectedCash ?? 0);
 
-  const handleConfirm = () => {
-    setConfirmed(true);
-    setTimeout(() => { onConfirm(); }, 1200);
+  const handleConfirm = async () => {
+    try {
+      await shift.closeCurrentShift({
+        actualCash,
+        explanation: note,
+      });
+      setApiError('');
+      setConfirmed(true);
+      setTimeout(() => { onConfirm(); }, 1200);
+    } catch (error) {
+      setApiError(error instanceof Error ? error.message : 'Không thể kết ca.')
+    }
   };
 
   return (
@@ -56,6 +88,7 @@ export default function ShiftCloseModal({ onClose, onConfirm }: Props) {
             </div>
 
             <div className="px-6 py-4 flex flex-col gap-5">
+              {apiError && <p role="alert" className="text-sm font-semibold" style={{ color: '#F87171' }}>{apiError}</p>}
               {/* System Summary */}
               <div className="rounded-xl p-4" style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
                 <p className="text-xs font-bold uppercase tracking-widest mb-3" style={{ color: '#64748B' }}>
@@ -95,18 +128,17 @@ export default function ShiftCloseModal({ onClose, onConfirm }: Props) {
                       style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold" style={{ color: '#94A3B8' }}>📱 Chuyển khoản thực tế</label>
-                    <input type="number" value={transferAmount}
-                      onChange={e => setTransferAmount(e.target.value)}
-                      placeholder={systemTransfer.toString()}
-                      className="w-full mt-1 px-4 py-3 rounded-xl text-sm font-mono-data outline-none"
-                      style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                    <p className="text-xs font-semibold" style={{ color: '#94A3B8' }}>Tiền mặt hệ thống cần đối soát</p>
+                    <p className="mt-1 px-4 py-3 rounded-xl text-sm font-mono-data font-bold"
+                      style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }}>
+                      {Number(summary?.expectedCash ?? 0).toLocaleString('vi-VN')}đ
+                    </p>
                   </div>
                 </div>
               </div>
 
               {/* Difference */}
-              {(cashAmount || transferAmount) && (
+              {cashAmount && (
                 <div className="rounded-xl p-4 flex items-center justify-between"
                   style={{
                     background: diff === 0 ? 'rgba(16,185,129,0.08)' : diff > 0 ? 'rgba(6,182,212,0.08)' : 'rgba(248,113,113,0.08)',

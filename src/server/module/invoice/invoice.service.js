@@ -107,7 +107,7 @@ export class InvoiceService {
             }
 
             const { rows: branchRows } = await client.query(
-                'SELECT branch_id, branch_name, tax_code FROM branch WHERE branch_id = $1 AND is_active = TRUE AND deleted_at IS NULL',
+                'SELECT branch_id, branch_name FROM branch WHERE branch_id = $1 AND is_active = TRUE AND deleted_at IS NULL',
                 [branchId]
             );
             if (branchRows.length === 0) {
@@ -235,7 +235,6 @@ export class InvoiceService {
                 invoiceCode: generatedInvoiceCode,
                 branchId,
                 branchName: branch.branchName,
-                branchTaxCode: branch.taxCode,
                 employeeId: employeeId,
                 customerId: customerId,
                 promotionId: promotionId,

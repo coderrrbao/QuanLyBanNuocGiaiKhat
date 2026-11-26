@@ -1,7 +1,6 @@
-import { useState } from 'react'
-import { stores, employees, type Store } from '../data/mockData'
-
-function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
+import { useEffect, useState } from 'react'
+import type { Store } from '../data/mockData'
+import { branch } from '../lib/api'
 
 // Schema chuẩn của bảng store / branch
 export type StoreFormEntity = {
@@ -10,7 +9,6 @@ export type StoreFormEntity = {
   type: 'retail' | 'warehouse'
   address: string
   phone: string
-  managerId: number | null
   status: 'active' | 'closed'
 }
 
@@ -20,18 +18,37 @@ const defaultForm: StoreFormEntity = {
   type: 'retail',
   address: '',
   phone: '',
-  managerId: null,
   status: 'active',
 }
 
 export default function Stores() {
-  const [list, setList] = useState<Store[]>(stores)
+  const [list, setList] = useState<Store[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [searchTerm, setSearchTerm] = useState('')
   const [filterType, setFilterType] = useState<'all' | 'retail' | 'warehouse'>('all')
   const [filterStatus, setFilterStatus] = useState<'all' | 'active' | 'closed'>('all')
 
   // Modal thêm / sửa
-  const [modal, setModal] = useState<{ mode: 'add' | 'edit'; data: StoreFormEntity; id?: number } | null>(null)
+  const [modal, setModal] = useState<{ mode: 'add' | 'edit'; data: StoreFormEntity; id?: number; originalCode?: string } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    branch.findAll({ limit: 100 })
+      .then(result => {
+        if (active) {
+          setList(result.data)
+          setError('')
+        }
+      })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Không tải được danh sách cơ sở.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
 
   const openAdd = () => {
     setModal({
@@ -44,18 +61,16 @@ export default function Stores() {
   }
 
   const openEdit = (s: Store) => {
-    // Map người quản lý theo danh sách nhân viên
-    const manager = employees.find(e => e.role === 'Quản lý' || s.staff.includes(e.name))
     setModal({
       mode: 'edit',
       id: s.id,
+      originalCode: s.code,
       data: {
         storeCode: s.code,
         name: s.name,
         type: s.type,
         address: s.address || '',
         phone: s.phone || '',
-        managerId: manager ? manager.id : null,
         status: s.status,
       }
     })
@@ -63,7 +78,7 @@ export default function Stores() {
 
   const closeModal = () => setModal(null)
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!modal) return
     const { data, mode, id } = modal
 
@@ -72,49 +87,37 @@ export default function Stores() {
       return
     }
 
-    if (mode === 'add') {
-      const newStore: Store = {
-        id: Date.now(),
-        code: data.storeCode.trim().toUpperCase(),
-        name: data.name.trim(),
-        type: data.type,
-        address: data.address.trim(),
-        phone: data.phone.trim(),
-        status: data.status,
-        openTime: '07:00',
-        closeTime: '22:00',
-        initialCash: 500000,
-        priceTable: 'standard',
-        staff: [],
-        staffCount: 0,
-        todayRevenue: 0,
-        lowStockAlerts: 0,
-        minStockOverrides: []
-      }
-      setList([newStore, ...list])
-    } else {
-      setList(prev => prev.map(s => s.id === id ? {
-        ...s,
-        code: data.storeCode.trim().toUpperCase(),
-        name: data.name.trim(),
-        type: data.type,
-        address: data.address.trim(),
-        phone: data.phone.trim(),
-        status: data.status,
-      } : s))
+    setError('')
+    try {
+      const saved = mode === 'add'
+        ? await branch.create({ ...data, storeCode: data.storeCode.trim().toUpperCase(), name: data.name.trim() })
+        : await branch.updateByCode(modal.originalCode ?? data.storeCode, {
+          ...data,
+          storeCode: data.storeCode.trim().toUpperCase(),
+          name: data.name.trim(),
+        })
+      setList(prev => mode === 'add'
+        ? [saved, ...prev]
+        : prev.map(store => store.id === id ? saved : store))
+      closeModal()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không lưu được cơ sở.')
     }
-    closeModal()
   }
 
-  const handleToggleStatus = (id: number) => {
-    setList(prev => prev.map(s => s.id === id ? {
-      ...s,
-      status: s.status === 'active' ? 'closed' : 'active'
-    } : s))
+  const handleToggleStatus = async (id: number) => {
+    const store = list.find(item => item.id === id)
+    if (!store) return
+    setError('')
+    try {
+      const updated = await branch.updateByCode(store.code, {
+        status: store.status === 'active' ? 'closed' : 'active',
+      })
+      setList(prev => prev.map(item => item.id === id ? updated : item))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không cập nhật được trạng thái cơ sở.')
+    }
   }
-
-  // Danh sách nhân sự phù hợp làm Quản lý/Thủ kho
-  const eligibleManagers = employees.filter(e => e.status === 'active')
 
   // Lọc cơ sở
   const filteredStores = list.filter(s => {
@@ -130,7 +133,7 @@ export default function Stores() {
   const totalStores = list.length
   const activeRetailCount = list.filter(s => s.type === 'retail' && s.status === 'active').length
   const warehouseCount = list.filter(s => s.type === 'warehouse').length
-  const totalRevenue = list.reduce((sum, s) => sum + s.todayRevenue, 0)
+  const closedCount = list.filter(s => s.status === 'closed').length
 
   return (
     <div style={{ padding: '24px 32px', color: '#1f2937' }}>
@@ -145,6 +148,8 @@ export default function Stores() {
             Quản lý mạng lưới chi nhánh bán lẻ và kho tổng trung tâm theo chuẩn dữ liệu hệ thống
           </p>
         </div>
+
+        {error && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{error}</p>}
 
         <button
           onClick={openAdd}
@@ -180,20 +185,12 @@ export default function Stores() {
           <div style={{ fontSize: 12, color: '#6b7280' }}>{activeRetailCount} cửa hàng bán lẻ · {warehouseCount} kho tổng</div>
         </div>
 
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '14px 18px' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#047857', textTransform: 'uppercase' }}>Doanh thu hôm nay (Gross)</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#059669', margin: '4px 0 2px' }}>
-            {fmt(totalRevenue)}
+        <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '14px 18px' }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Tình trạng vận hành</div>
+          <div style={{ fontSize: 22, fontWeight: 800, color: '#111827', margin: '4px 0 2px' }}>
+            {activeRetailCount} đang hoạt động
           </div>
-          <div style={{ fontSize: 12, color: '#065f46' }}>Tổng hợp realtime từ máy bán hàng POS</div>
-        </div>
-
-        <div style={{ background: '#fffaf5', border: '1px solid #fed7aa', borderRadius: 8, padding: '14px 18px' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#c2410c', textTransform: 'uppercase' }}>Cảnh báo kho tại quán</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#ea580c', margin: '4px 0 2px' }}>
-            {list.reduce((acc, s) => acc + s.lowStockAlerts, 0)} cảnh báo
-          </div>
-          <div style={{ fontSize: 12, color: '#9a3412' }}>Mặt hàng chạm ngưỡng an toàn</div>
+          <div style={{ fontSize: 12, color: '#6b7280' }}>{closedCount} cơ sở tạm đóng</div>
         </div>
       </div>
 
@@ -246,17 +243,14 @@ export default function Stores() {
               <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>CƠ SỞ / MÃ ĐỊNH DANH</th>
               <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>PHÂN LOẠI</th>
               <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>ĐỊA CHỈ & HOTLINE</th>
-              <th style={{ padding: '12px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>NGƯỜI PHỤ TRÁCH</th>
-              <th style={{ padding: '12px 16px', textAlign: 'right', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>DOANH THU HÔM NAY</th>
               <th style={{ padding: '12px 16px', textAlign: 'center', fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>TRẠNG THÁI</th>
               <th style={{ padding: '12px 16px', textAlign: 'right', width: 150 }}></th>
             </tr>
           </thead>
           <tbody>
-            {filteredStores.map(store => {
-              const manager = employees.find(e => store.staff.includes(e.name) && e.role === 'Quản lý') || employees[0]
-
-              return (
+            {loading && <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Đang tải dữ liệu...</td></tr>}
+            {!loading && filteredStores.length === 0 && <tr><td colSpan={5} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>Chưa có cơ sở nào.</td></tr>}
+            {filteredStores.map(store => (
                 <tr key={store.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
                   <td style={{ padding: '12px 16px' }}>
                     <span style={{ fontFamily: 'monospace', fontWeight: 700, fontSize: 11.5, color: '#475569', background: '#f1f5f9', padding: '1px 5px', borderRadius: 4 }}>
@@ -280,19 +274,6 @@ export default function Stores() {
                   <td style={{ padding: '12px 16px' }}>
                     <div style={{ color: '#374151' }}>{store.address || '—'}</div>
                     <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 1, fontFamily: 'monospace' }}>{store.phone || 'Chưa cấu hình'}</div>
-                  </td>
-
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 500, color: '#111827' }}>
-                      {store.type === 'warehouse' ? 'Nguyễn Văn Chủ' : (manager?.name || 'Chưa gán')}
-                    </div>
-                    <div style={{ fontSize: 11, color: '#6b7280' }}>
-                      {store.type === 'warehouse' ? 'Chủ chuỗi phụ trách' : 'Cửa hàng trưởng'}
-                    </div>
-                  </td>
-
-                  <td style={{ padding: '12px 16px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: store.todayRevenue > 0 ? '#00a884' : '#9ca3af' }}>
-                    {store.todayRevenue > 0 ? fmt(store.todayRevenue) : '—'}
                   </td>
 
                   <td style={{ padding: '12px 16px', textAlign: 'center' }}>
@@ -330,8 +311,7 @@ export default function Stores() {
                     </div>
                   </td>
                 </tr>
-              )
-            })}
+            ))}
           </tbody>
         </table>
       </div>
@@ -434,21 +414,6 @@ export default function Stores() {
                   />
                 </div>
 
-                <div>
-                  <label style={{ fontSize: 12, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 4 }}>Người quản lý cơ sở</label>
-                  <select
-                    value={modal.data.managerId || ''}
-                    onChange={e => setModal({ ...modal, data: { ...modal.data, managerId: e.target.value ? Number(e.target.value) : null } })}
-                    style={{ width: '100%', padding: '7px 10px', fontSize: 13, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff' }}
-                  >
-                    <option value="">-- Chưa gán người quản lý --</option>
-                    {eligibleManagers.map(emp => (
-                      <option key={emp.id} value={emp.id}>
-                        {emp.name} ({emp.role})
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
 
             </div>

@@ -1,5 +1,8 @@
-// 1. Dùng cú pháp import hiện đại cho thư viện dotenv
-import 'dotenv/config'; 
+import dotenv from 'dotenv';
+import { resolve } from 'node:path';
+
+dotenv.config();
+dotenv.config({ path: resolve(process.cwd(), '../../.env') });
 
 const environment = {
     port: process.env.PORT || 3000,

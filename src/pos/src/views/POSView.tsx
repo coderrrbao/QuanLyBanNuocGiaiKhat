@@ -1,14 +1,27 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
+import { customer, employee, invoice, promotion } from '../lib/api';
+import { usePosCatalog } from '../hooks/usePosCatalog';
+
+interface ProductSize {
+  id: number;
+  name: string;
+  extraPrice: number;
+  ingredientPercentage: number;
+}
 
 interface CartItem {
   id: number;
   name: string;
   price: number;
   qty: number;
+  categoryId: number | null;
   size: string;
+  sizeId?: number;
+  sizeExtraPrice: number;
+  sizes: ProductSize[];
   ice: string;
   sugar: string;
-  toppings: string[];
+  toppings: number[];
   img: string;
 }
 
@@ -17,62 +30,32 @@ interface Drink {
   name: string;
   price: number;
   category: string;
+  categoryId: number | null;
   img: string;
+  sizes: ProductSize[];
 }
 
 interface Member {
+  id: number;
   phone: string;
   name: string;
-  rank: 'Đồng' | 'Bạc' | 'Vàng' | 'Kim Cương';
   discountPercent: number;
-  points: number;
+  tierName: string;
 }
 
-const CATEGORIES = ['Tất cả', 'Trà sữa', 'Trà trái cây', 'Cà phê', 'Đá xay', 'Nước ép'];
-
-const DRINKS: Drink[] = [
-  { id: 1, name: 'Trà Sữa Trân Châu', price: 35000, category: 'Trà sữa', img: 'https://images.unsplash.com/photo-1558618666-fcd25c85cd64?w=200&h=200&fit=crop&auto=format' },
-  { id: 2, name: 'Trà Sữa Matcha', price: 38000, category: 'Trà sữa', img: 'https://images.unsplash.com/photo-1567306226416-28f0efdc88ce?w=200&h=200&fit=crop&auto=format' },
-  { id: 3, name: 'Trà Đào Cam Sả', price: 32000, category: 'Trà trái cây', img: 'https://images.unsplash.com/photo-1499638673689-79a0b5115d87?w=200&h=200&fit=crop&auto=format' },
-  { id: 4, name: 'Cà Phê Sữa Đá', price: 29000, category: 'Cà phê', img: 'https://images.unsplash.com/photo-1461023058943-07fcbe16d735?w=200&h=200&fit=crop&auto=format' },
-  { id: 5, name: 'Đá Xay Dâu Tây', price: 42000, category: 'Đá xay', img: 'https://images.unsplash.com/photo-1553361371-9b22f78e8b1d?w=200&h=200&fit=crop&auto=format' },
-  { id: 6, name: 'Nước Ép Dưa Hấu', price: 28000, category: 'Nước ép', img: 'https://images.unsplash.com/photo-1534353473418-4cfa6c56fd38?w=200&h=200&fit=crop&auto=format' },
-  { id: 7, name: 'Trà Sữa Khoai Môn', price: 36000, category: 'Trà sữa', img: 'https://images.unsplash.com/photo-1582653291997-079a1c04e5a1?w=200&h=200&fit=crop&auto=format' },
-  { id: 8, name: 'Cà Phê Đen', price: 22000, category: 'Cà phê', img: 'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?w=200&h=200&fit=crop&auto=format' },
-  { id: 9, name: 'Trà Chanh Leo', price: 30000, category: 'Trà trái cây', img: 'https://images.unsplash.com/photo-1544145945-f90425340c7e?w=200&h=200&fit=crop&auto=format' },
-  { id: 10, name: 'Đá Xay Oreo', price: 45000, category: 'Đá xay', img: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=200&h=200&fit=crop&auto=format' },
-  { id: 11, name: 'Nước Ép Cam', price: 26000, category: 'Nước ép', img: 'https://images.unsplash.com/photo-1600271886742-f049cd451bba?w=200&h=200&fit=crop&auto=format' },
-  { id: 12, name: 'Trà Sữa Dâu', price: 37000, category: 'Trà sữa', img: 'https://images.unsplash.com/photo-1558618047-3c8c76ca7d13?w=200&h=200&fit=crop&auto=format' },
-];
-
 const iceOptions = ['Bình thường', 'Ít đá', 'Nhiều đá', 'Không đá'];
-const sugarOptions = ['100%', '75%', '50%', '25%', 'Không đường'];
-const toppingOptions = [
-  { name: 'Trân châu đen', price: 5000 },
-  { name: 'Trân châu trắng', price: 5000 },
-  { name: 'Thạch củ năng', price: 7000 },
-  { name: 'Pudding trứng', price: 7000 },
-  { name: 'Kem Cheese', price: 10000 },
+const sugarOptions = ['100%', '70%', '50%', '30%', 'Không đường'];
+const menuItems = [
+  { label: 'Bán hàng', view: 'pos', icon: '▦' },
+  { label: 'Hóa đơn', view: 'invoice', icon: '▤' },
+  { label: 'Kho quầy', view: 'inventory', icon: '▣' },
+  { label: 'Mẻ bán thành phẩm', view: 'cooking', icon: '♨' },
+  { label: 'Hao hụt / đổ vỡ', view: 'cancellation', icon: '⚠' },
 ];
-
-// Danh sách thành viên mẫu
-const MEMBERS: Member[] = [
-  { phone: '0901234567', name: 'Nguyễn Văn A', rank: 'Bạc', discountPercent: 5, points: 150 },
-  { phone: '0987654321', name: 'Trần Thị B', rank: 'Vàng', discountPercent: 10, points: 420 },
-  { phone: '0912345678', name: 'Lê Văn C', rank: 'Kim Cương', discountPercent: 15, points: 980 },
-];
-
-// Danh sách mã giảm giá mẫu
-const promoCodes: Record<string, { type: 'percent' | 'fixed'; value: number; label: string }> = {
-  'KHUYENMAI10': { type: 'percent', value: 10, label: 'Giảm 10% đơn hàng' },
-  'GIAM20K': { type: 'fixed', value: 20000, label: 'Giảm 20.000đ trực tiếp' },
-  'SUMMER30': { type: 'percent', value: 30, label: 'Ưu đãi hè giảm 30%' },
-};
 
 interface Props {
   onNavigate: (view: string) => void;
   onLock: () => void;
-  onTimekeeping?: () => void;
   onEndShift?: () => void;
 }
 
@@ -80,16 +63,20 @@ function fmt(n: number) {
   return n.toLocaleString('vi-VN') + 'đ';
 }
 
-export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift }: Props) {
+export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
+  const { drinks, toppingOptions, allowedToppings, error: catalogError } = usePosCatalog();
+  const posSession = employee.getSession();
+  const [paymentError, setPaymentError] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [category, setCategory] = useState('Tất cả');
   const [page, setPage] = useState(0);
-  const [time, setTime] = useState(new Date());
+  const [time, setTime] = useState<Date | null>(null);
   const [selectedItem, setSelectedItem] = useState<CartItem | null>(null);
   const [showOptions, setShowOptions] = useState(false);
   const [tempIce, setTempIce] = useState('Bình thường');
   const [tempSugar, setTempSugar] = useState('100%');
-  const [tempToppings, setTempToppings] = useState<string[]>([]);
+  const [tempToppings, setTempToppings] = useState<number[]>([]);
+  const [tempSizeId, setTempSizeId] = useState<number | undefined>();
   const [showPayment, setShowPayment] = useState(false);
   const [payMethod, setPayMethod] = useState<'cash' | 'transfer'>('cash');
   const [cashInput, setCashInput] = useState('');
@@ -100,65 +87,81 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
   const [member, setMember] = useState<Member | null>(null);
   const [phoneError, setPhoneError] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<{ code: string; type: 'percent' | 'fixed'; value: number; label: string } | null>(null);
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    type: 'percent';
+    value: number;
+    label: string;
+    categoryId: number | null;
+    productId: number | null;
+  } | null>(null);
   const [promoError, setPromoError] = useState('');
-  const [manualDiscount, setManualDiscount] = useState(0); // Giảm % trực tiếp
-
-  // State menu 3 gạch
-  const [showMenu, setShowMenu] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const categories = ['Tất cả', ...new Set(drinks.map(drink => drink.category).filter(Boolean))];
 
   useEffect(() => {
+    setTime(new Date());
     const t = setInterval(() => setTime(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setShowMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  const filtered = DRINKS.filter(d => category === 'Tất cả' || d.category === category);
+  const filtered = drinks.filter(d =>
+    (category === 'Tất cả' || d.category === category)
+    && d.name.toLocaleLowerCase('vi').includes(searchQuery.trim().toLocaleLowerCase('vi')),
+  );
   const pageSize = 8;
   const totalPages = Math.ceil(filtered.length / pageSize);
   const pageDrinks = filtered.slice(page * pageSize, (page + 1) * pageSize);
 
   const addToCart = (drink: Drink) => {
     setCart(prev => {
-      const ex = prev.find(c => c.id === drink.id && c.ice === 'Bình thường' && c.sugar === '100%' && c.toppings.length === 0);
-      if (ex) return prev.map(c => c.id === ex.id && c.ice === ex.ice && c.sugar === ex.sugar && c.toppings.length === 0 ? { ...c, qty: c.qty + 1 } : c);
-      return [...prev, { ...drink, qty: 1, size: 'M', ice: 'Bình thường', sugar: '100%', toppings: [] }];
+      const defaultSize = drink.sizes[0];
+      const ex = prev.find(c => c.id === drink.id
+        && c.sizeId === defaultSize?.id
+        && c.ice === 'Bình thường'
+        && c.sugar === '100%'
+        && c.toppings.length === 0);
+      if (ex) return prev.map(c => c === ex ? { ...c, qty: c.qty + 1 } : c);
+      return [...prev, {
+        ...drink,
+        qty: 1,
+        size: defaultSize?.name ?? 'M',
+        sizeId: defaultSize?.id,
+        sizeExtraPrice: defaultSize?.extraPrice ?? 0,
+        ice: 'Bình thường',
+        sugar: '100%',
+        toppings: [],
+      }];
     });
   };
 
   const removeFromCart = (idx: number) => setCart(prev => prev.filter((_, i) => i !== idx));
 
   const getItemPrice = (item: CartItem) => {
-    const toppingCost = (item.toppings || []).reduce((sum, topName) => {
-      const top = toppingOptions.find(t => t.name === topName);
+    const toppingCost = (item.toppings || []).reduce((sum, toppingId) => {
+      const top = toppingOptions.find(t => t.id === toppingId);
       return sum + (top ? top.price : 0);
     }, 0);
-    return item.price + toppingCost;
+    return item.price + item.sizeExtraPrice + toppingCost;
   };
 
   const subtotal = cart.reduce((s, c) => s + getItemPrice(c) * c.qty, 0);
 
   // Tính tiền giảm tốt nhất
   const memberDiscountAmt = member ? Math.round((subtotal * member.discountPercent) / 100) : 0;
-  const promoDiscountAmt = appliedPromo
-    ? appliedPromo.type === 'percent'
-      ? Math.round((subtotal * appliedPromo.value) / 100)
-      : appliedPromo.value
+  const promoEligibleTotal = appliedPromo
+    ? cart.reduce((sum, item) => {
+      const matchesProduct = appliedPromo.productId === null || appliedPromo.productId === item.id;
+      const matchesCategory = appliedPromo.categoryId === null || appliedPromo.categoryId === item.categoryId;
+      return matchesProduct && matchesCategory ? sum + getItemPrice(item) * item.qty : sum;
+    }, 0)
     : 0;
-  const manualDiscountAmt = Math.round((subtotal * manualDiscount) / 100);
+  const promoDiscountAmt = appliedPromo
+    ? Math.round((promoEligibleTotal * appliedPromo.value) / 100)
+    : 0;
 
   // Chọn ra mức giảm cao nhất
-  const discountAmt = Math.min(subtotal, Math.max(memberDiscountAmt, promoDiscountAmt, manualDiscountAmt));
+  const discountAmt = Math.min(subtotal, Math.max(memberDiscountAmt, promoDiscountAmt));
   const total = Math.max(0, subtotal - discountAmt);
 
   const openOptions = (item: CartItem) => {
@@ -166,117 +169,222 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
     setTempIce(item.ice);
     setTempSugar(item.sugar);
     setTempToppings(item.toppings || []);
+    setTempSizeId(item.sizeId);
     setShowOptions(true);
   };
 
-  const toggleTopping = (topName: string) => {
+  const toggleTopping = (toppingId: number) => {
     setTempToppings(prev =>
-      prev.includes(topName) ? prev.filter(t => t !== topName) : [...prev, topName]
+      prev.includes(toppingId) ? prev.filter(t => t !== toppingId) : [...prev, toppingId]
     );
   };
 
   const saveOptions = () => {
     if (!selectedItem) return;
+    const selectedSize = selectedItem.sizes.find(size => size.id === tempSizeId);
     setCart(prev => prev.map((c, idx) =>
       cart.indexOf(selectedItem) === idx
-        ? { ...c, ice: tempIce, sugar: tempSugar, toppings: tempToppings }
+        ? {
+          ...c,
+          ice: tempIce,
+          sugar: tempSugar,
+          toppings: tempToppings,
+          size: selectedSize?.name ?? 'M',
+          sizeId: selectedSize?.id,
+          sizeExtraPrice: selectedSize?.extraPrice ?? 0,
+        }
         : c
     ));
     setShowOptions(false);
   };
 
-  const confirmPayment = () => {
-    setCart([]);
-    setMember(null);
-    setAppliedPromo(null);
-    setManualDiscount(0);
-    setShowPayment(false);
-    setCashInput('');
+  const percentageForIce = (label: string) => ({
+    'Bình thường': 100,
+    'Ít đá': 70,
+    'Nhiều đá': 120,
+    'Không đá': 0,
+  }[label] ?? 100);
+
+  const percentageForSugar = (label: string) => ({
+    '100%': 100,
+    '70%': 70,
+    '50%': 50,
+    '30%': 30,
+    'Không đường': 0,
+  }[label] ?? 100);
+
+  const confirmPayment = async () => {
+    if (!posSession?.shift) {
+      setPaymentError('Không tìm thấy ca đang mở. Vui lòng đăng nhập và mở ca lại.');
+      return;
+    }
+    const cashReceived = Number(cashInput) || 0;
+    if (payMethod === 'cash' && cashReceived < total) {
+      setPaymentError('Tiền khách đưa chưa đủ thanh toán.');
+      return;
+    }
+    try {
+      await invoice.create({
+        payment: payMethod,
+        cashReceived,
+        customerId: member?.id,
+        voucherCode: appliedPromo?.code,
+        items: cart.map(item => ({
+          productId: item.id,
+          sizeId: item.sizeId,
+          quantity: item.qty,
+          toppings: item.toppings.map(toppingId => ({ toppingId, quantity: 1 })),
+          icePercentage: percentageForIce(item.ice),
+          sugarPercentage: percentageForSugar(item.sugar),
+        })),
+      });
+      setCart([]);
+      setMember(null);
+      setAppliedPromo(null);
+      setShowPayment(false);
+      setCashInput('');
+      setPaymentError('');
+    } catch (error) {
+      setPaymentError(error instanceof Error ? error.message : 'Không thể tạo hóa đơn.')
+    }
   };
 
   // Tra cứu thành viên
-  const handleSearchMember = () => {
-    const found = MEMBERS.find(m => m.phone === phoneSearch.trim());
-    if (found) {
-      setMember(found);
+  const handleSearchMember = async () => {
+    try {
+      const found = await customer.findByPhone(phoneSearch.trim());
+      if (!found) {
+        setMember(null);
+        setPhoneError('Không tìm thấy thông tin hội viên!');
+        return;
+      }
+      setMember({
+        id: found.customerId,
+        phone: found.phoneNumber,
+        name: found.fullName ?? 'Khách hàng',
+        tierName: found.tierName ?? 'Thành viên',
+        discountPercent: Number(found.discountPercentage ?? 0),
+      });
       setPhoneError('');
-    } else {
+    } catch (error) {
       setMember(null);
-      setPhoneError('Không tìm thấy thông tin hội viên!');
+      setPhoneError(error instanceof Error ? error.message : 'Không thể tra cứu hội viên.')
     }
   };
 
   // Áp dụng mã giảm giá
-  const handleApplyPromo = () => {
+  const handleApplyPromo = async () => {
     const code = promoCodeInput.trim().toUpperCase();
-    if (promoCodes[code]) {
-      setAppliedPromo({ code, ...promoCodes[code] });
-      setPromoError('');
-    } else {
+    try {
+      const result = await promotion.verifyVoucher(code);
+      if (result.valid) {
+        setAppliedPromo({
+          code,
+          type: result.type,
+          value: result.value,
+          label: result.label,
+          categoryId: result.categoryId,
+          productId: result.productId,
+        });
+        setPromoError('');
+      } else {
+        setAppliedPromo(null);
+        setPromoError(result.message);
+      }
+    } catch (error) {
       setAppliedPromo(null);
-      setPromoError('Mã giảm giá không hợp lệ!');
+      setPromoError(error instanceof Error ? error.message : 'Không thể xác thực mã khuyến mãi.');
     }
   };
 
-  const menuItems = [
-    { label: '📦 Kho', view: 'inventory' },
-    { label: '👨‍🍳 Nấu BTP', view: 'cooking' },
-    { label: '🗑️ Hủy', view: 'cancellation' },
-    { label: '📊 Doanh thu', view: 'revenue' },
-    { label: '🧾 Hóa đơn', view: 'invoice' },
-  ];
-
   return (
     <div className="flex flex-col h-screen" style={{ background: 'var(--background)' }}>
+      {catalogError && <p role="alert" className="px-5 py-2 text-sm" style={{ color: '#F87171' }}>{catalogError}</p>}
 
       {/* Top Bar */}
-      <header className="flex items-center justify-between px-5 h-14 shrink-0"
+      <header className="flex items-center justify-between px-4 lg:px-6 h-16 shrink-0"
         style={{ background: 'var(--card)', borderBottom: '1px solid var(--border)' }}>
-        
-        <div className="flex items-center gap-3">
-          <div className="relative" ref={menuRef}>
-            <button onClick={() => setShowMenu(!showMenu)}
-              className="w-9 h-9 rounded-lg flex items-center justify-center text-lg font-bold"
-              style={{ background: showMenu ? 'var(--primary)' : 'var(--muted)', color: showMenu ? '#0B0E14' : 'var(--foreground)', border: '1px solid var(--border)' }}>
-              ☰
-            </button>
-
-            {showMenu && (
-              <div className="absolute top-11 left-0 w-48 rounded-xl py-2 z-50 flex flex-col gap-1 shadow-2xl"
-                style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
-                {menuItems.map(btn => (
-                  <button key={btn.view}
-                    onClick={() => {
-                      onNavigate(btn.view);
-                      setShowMenu(false);
-                    }}
-                    className="px-4 py-2 text-left text-xs font-semibold flex items-center gap-2 hover:bg-slate-700/40 transition-colors"
-                    style={{ color: 'var(--foreground)' }}>
-                    {btn.label}
-                  </button>
-                ))}
-              </div>
-            )}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl flex items-center justify-center text-xl shrink-0"
+            style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)', boxShadow: '0 6px 20px rgba(245,158,11,0.2)' }}>🧋</div>
+          <div className="min-w-0">
+            <p className="font-black text-sm lg:text-base tracking-tight truncate">Trà Sữa Đài Loan</p>
+            <p className="text-[11px] truncate" style={{ color: '#64748B' }}>Hệ thống bán hàng tại quầy</p>
           </div>
-
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center text-base"
-            style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)' }}>🧋</div>
-          <span className="font-black text-base tracking-tight">Trà Sữa Đài Loan</span>
         </div>
 
-        <div className="font-mono-data text-sm font-medium" style={{ color: '#94A3B8' }}>
-          {time.toLocaleTimeString('vi-VN')} · Thu ngân: Minh Anh
+        <div className="flex items-center gap-2 lg:gap-4">
+          <div className="hidden sm:flex items-center gap-2 px-3 py-2 rounded-xl"
+            style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
+            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <span className="text-xs font-bold">{posSession?.employee.branchName ?? 'Chưa xác định chi nhánh'}</span>
+          </div>
+          <div className="hidden md:block text-right">
+            <p className="text-xs font-bold">{posSession?.employee.employeeName ?? 'Nhân viên POS'}</p>
+            <p className="font-mono-data text-[11px]" style={{ color: '#94A3B8' }}>{time?.toLocaleTimeString('vi-VN') ?? '--:--:--'}</p>
+          </div>
+          <span className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold"
+            style={{ background: 'rgba(16,185,129,0.12)', color: '#10B981', border: '1px solid rgba(16,185,129,0.25)' }}>
+            ● Ca đang mở
+          </span>
         </div>
       </header>
 
       <div className="flex flex-1 overflow-hidden">
 
+        <aside className="order-1 w-16 lg:w-60 shrink-0 flex flex-col px-2 lg:px-3 py-4"
+          style={{ background: '#10131B', borderRight: '1px solid var(--border)' }}>
+          <p className="hidden lg:block px-3 mb-2 text-[10px] font-black uppercase tracking-[0.18em]"
+            style={{ color: '#64748B' }}>Nghiệp vụ</p>
+          <nav className="flex flex-col gap-1.5">
+            {menuItems.map(item => {
+              const active = item.view === 'pos';
+              return (
+                <button key={item.view} onClick={() => onNavigate(item.view)}
+                  title={item.label}
+                  className="w-full min-h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 px-2 lg:px-3 text-left"
+                  style={{
+                    background: active ? 'rgba(245,158,11,0.13)' : 'transparent',
+                    color: active ? 'var(--primary)' : '#94A3B8',
+                    border: `1px solid ${active ? 'rgba(245,158,11,0.25)' : 'transparent'}`,
+                  }}>
+                  <span className="w-6 text-center text-base">{item.icon}</span>
+                  <span className="hidden lg:inline text-xs font-bold">{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="hidden lg:block mt-auto rounded-2xl p-3"
+            style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+            <p className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#64748B' }}>Phiên làm việc</p>
+            <p className="mt-1 text-xs font-bold">Ca #{posSession?.shift?.shiftCode ?? 'chưa mở'}</p>
+          </div>
+
+          <div className="mt-auto lg:mt-3 flex flex-col gap-2">
+            <button onClick={onEndShift}
+              className="w-full min-h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 px-2 lg:px-3 text-xs font-black"
+              title="Kết ca"
+              style={{ background: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.25)', color: '#10B981' }}>
+              <span className="w-6 text-center">⇥</span>
+              <span className="hidden lg:inline">Đóng ca</span>
+            </button>
+            <button onClick={onLock}
+              className="w-full min-h-11 rounded-xl flex items-center justify-center lg:justify-start gap-3 px-2 lg:px-3 text-xs font-bold"
+              title="Khóa / đăng xuất"
+              style={{ background: 'transparent', border: '1px solid var(--border)', color: '#94A3B8' }}>
+              <span className="w-6 text-center">⌑</span>
+              <span className="hidden lg:inline">Khóa màn hình</span>
+            </button>
+          </div>
+        </aside>
+
         {/* Left: Cart */}
-        <aside className="w-72 flex flex-col shrink-0"
-          style={{ background: 'var(--card)', borderRight: '1px solid var(--border)' }}>
+        <aside className="order-3 w-[280px] xl:w-[330px] flex flex-col shrink-0"
+          style={{ background: 'var(--card)', borderLeft: '1px solid var(--border)' }}>
           <div className="px-4 py-3 flex items-center justify-between shrink-0"
             style={{ borderBottom: '1px solid var(--border)' }}>
-            <span className="font-bold text-sm">🧾 Hóa đơn #{String(Math.floor(Date.now() / 1000)).slice(-5)}</span>
+            <span className="font-bold text-sm">🧾 Đơn hàng hiện tại</span>
             <span className="text-xs font-mono-data" style={{ color: '#94A3B8' }}>{cart.reduce((s, c) => s + c.qty, 0)} món</span>
           </div>
 
@@ -297,10 +405,12 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-bold truncate">{item.name}</p>
-                    <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>Đá: {item.ice} · Đường: {item.sugar}</p>
+                    <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>
+                      {item.size} · Đá: {item.ice} · Đường: {item.sugar}
+                    </p>
                     {item.toppings && item.toppings.length > 0 && (
                       <p className="text-xs mt-0.5 font-medium" style={{ color: '#F59E0B' }}>
-                        + {item.toppings.join(', ')}
+                        + {item.toppings.map(id => toppingOptions.find(t => t.id === id)?.name ?? `#${id}`).join(', ')}
                       </p>
                     )}
                   </div>
@@ -346,9 +456,6 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
 
           {/* Action Buttons */}
           <div className="shrink-0 px-3 pb-3 flex gap-2">
-            <button onClick={onLock}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-base shrink-0"
-              style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#94A3B8' }}>🔒</button>
             <button onClick={() => setShowDiscount(true)}
               className="flex-1 h-10 rounded-xl text-xs font-bold"
               style={{
@@ -371,11 +478,26 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
           </div>
         </aside>
 
-        {/* Right: Drink Menu */}
-        <main className="flex-1 flex flex-col overflow-hidden p-4 gap-3">
+        {/* Product catalog */}
+        <main className="order-2 flex-1 min-w-0 flex flex-col overflow-hidden p-4 lg:p-5 gap-3">
+          <div className="flex items-center justify-between gap-3 shrink-0">
+            <div className="min-w-0">
+              <h1 className="text-lg lg:text-xl font-black tracking-tight">Tạo đơn hàng</h1>
+              <p className="hidden sm:block text-xs mt-1" style={{ color: '#64748B' }}>Chọn sản phẩm, tùy chỉnh món và thêm vào hóa đơn</p>
+            </div>
+            <label className="w-44 sm:w-64 lg:w-72 flex items-center gap-2 px-3 h-10 rounded-xl shrink-0"
+              style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+              <span aria-hidden="true" style={{ color: '#64748B' }}>⌕</span>
+              <input value={searchQuery} onChange={event => { setSearchQuery(event.target.value); setPage(0); }}
+                placeholder="Tìm món..."
+                className="w-full bg-transparent outline-none text-xs"
+                style={{ color: 'var(--foreground)' }} />
+            </label>
+          </div>
+
           {/* Categories */}
           <div className="flex gap-2 shrink-0 overflow-x-auto pb-1">
-            {CATEGORIES.map(cat => (
+            {categories.map(cat => (
               <button key={cat}
                 onClick={() => { setCategory(cat); setPage(0); }}
                 className="px-4 py-2 rounded-xl text-sm font-bold whitespace-nowrap shrink-0"
@@ -391,15 +513,28 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
           </div>
 
           {/* Drink Grid */}
-          <div className="flex-1 grid grid-cols-4 gap-3 overflow-y-auto content-start">
-            {pageDrinks.map(drink => (
+          <div className="flex-1 grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 gap-3 overflow-y-auto content-start">
+            {pageDrinks.length === 0 ? (
+              <div className="col-span-full rounded-2xl p-8 text-center"
+                style={{ background: 'var(--card)', border: '1px dashed var(--border)' }}>
+                <p className="text-2xl mb-2">⌕</p>
+                <p className="text-sm font-bold">{searchQuery ? 'Không tìm thấy món phù hợp' : 'Chưa có sản phẩm để bán'}</p>
+                <p className="text-xs mt-1" style={{ color: '#64748B' }}>
+                  {searchQuery ? 'Thử từ khóa hoặc danh mục khác.' : 'Kiểm tra kết nối danh mục sản phẩm.'}
+                </p>
+              </div>
+            ) : pageDrinks.map(drink => (
               <button key={drink.id} onClick={() => addToCart(drink)}
                 className="rounded-2xl overflow-hidden flex flex-col active:scale-95 transition-transform"
                 style={{ background: 'var(--card)', border: '1px solid var(--border)', cursor: 'pointer', textAlign: 'left' }}>
                 <div className="h-28 relative overflow-hidden" style={{ background: '#1a1d26' }}>
-                  <img src={drink.img} alt={drink.name}
-                    className="w-full h-full object-cover"
-                    style={{ opacity: 0.9 }} />
+                  {drink.img ? (
+                    <img src={drink.img} alt={drink.name}
+                      className="w-full h-full object-cover"
+                      style={{ opacity: 0.9 }} />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-4xl" aria-hidden="true">🧋</div>
+                  )}
                   <div className="absolute inset-0"
                     style={{ background: 'linear-gradient(to top, rgba(20,23,32,0.6) 0%, transparent 60%)' }} />
                 </div>
@@ -415,7 +550,9 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
 
           {/* Bottom Bar: Pagination & Action Buttons */}
           <div className="flex items-center justify-between shrink-0 pt-2 px-1 w-full gap-4 overflow-hidden">
-            <div className="flex-1 hidden md:block"></div>
+            <p className="hidden md:block flex-1 text-xs" style={{ color: '#64748B' }}>
+              {filtered.length} món · {cart.reduce((sum, item) => sum + item.qty, 0)} món trong đơn
+            </p>
 
             {/* Pagination */}
             {totalPages > 1 ? (
@@ -436,19 +573,6 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
               <div className="flex-1"></div>
             )}
 
-            {/* Cụm nút góc dưới bên phải */}
-            <div className="flex items-center justify-end gap-2 shrink-0 ml-auto">
-              <button onClick={onTimekeeping || (() => onNavigate('timekeeping'))}
-                className="px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors shrink-0"
-                style={{ background: 'rgba(6,182,212,0.15)', color: '#06B6D4', border: '1px solid #06B6D4' }}>
-                ⏰ Chấm công
-              </button>
-              <button onClick={onEndShift || (() => onNavigate('endShift'))}
-                className="px-3.5 py-1.5 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors shrink-0"
-                style={{ background: '#044E3A', color: '#10B981', border: '1px solid #059669' }}>
-                📋 Kết ca
-              </button>
-            </div>
           </div>
         </main>
       </div>
@@ -463,6 +587,25 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
               <h3 className="font-black text-lg">{selectedItem.name}</h3>
               <button onClick={() => setShowOptions(false)} className="text-xl" style={{ color: '#94A3B8' }}>✕</button>
             </div>
+
+            {selectedItem.sizes.length > 0 && (
+              <div>
+                <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: '#94A3B8' }}>📏 Kích cỡ</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {selectedItem.sizes.map(size => (
+                    <button key={size.id} onClick={() => setTempSizeId(size.id)}
+                      className="py-2.5 rounded-xl text-sm font-bold"
+                      style={{
+                        background: tempSizeId === size.id ? 'rgba(245,158,11,0.15)' : 'var(--muted)',
+                        border: `1px solid ${tempSizeId === size.id ? 'var(--primary)' : 'var(--border)'}`,
+                        color: tempSizeId === size.id ? 'var(--primary)' : '#94A3B8',
+                      }}>
+                      {size.name}{size.extraPrice > 0 ? ` +${fmt(size.extraPrice)}` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Đá */}
             <div>
@@ -504,10 +647,12 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
             <div>
               <p className="text-xs font-bold uppercase tracking-widest mb-2" style={{ color: '#94A3B8' }}>🧋 Topping</p>
               <div className="grid grid-cols-2 gap-2">
-                {toppingOptions.map(top => {
-                  const isSelected = tempToppings.includes(top.name);
+                {toppingOptions
+                  .filter(top => (allowedToppings[selectedItem.id] ?? []).includes(top.id))
+                  .map(top => {
+                  const isSelected = tempToppings.includes(top.id);
                   return (
-                    <button key={top.name} onClick={() => toggleTopping(top.name)}
+                    <button key={top.id} onClick={() => toggleTopping(top.id)}
                       className="py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-between"
                       style={{
                         background: isSelected ? 'rgba(16,185,129,0.15)' : 'var(--muted)',
@@ -519,6 +664,9 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
                     </button>
                   );
                 })}
+                {(allowedToppings[selectedItem.id] ?? []).length === 0 && (
+                  <p className="col-span-2 text-xs" style={{ color: '#64748B' }}>Sản phẩm này chưa có topping được phép.</p>
+                )}
               </div>
             </div>
 
@@ -570,7 +718,7 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
                   <div>
                     <p className="font-bold text-sm" style={{ color: '#06B6D4' }}>{member.name}</p>
                     <p className="text-xs mt-0.5" style={{ color: '#94A3B8' }}>
-                      Hạng: <span className="font-bold text-amber-400">{member.rank}</span> · Điểm tích lũy: <span className="font-mono-data">{member.points} pt</span>
+                      Hạng: <span className="font-bold text-amber-400">{member.tierName}</span>
                     </p>
                   </div>
                   <div className="text-right">
@@ -615,32 +763,14 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
               )}
             </div>
 
-            {/* Section 3: Giảm giá nhanh theo % */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>⚡ Giảm nhanh đơn hàng (%)</label>
-              <div className="grid grid-cols-4 gap-2">
-                {[0, 5, 10, 15].map(p => (
-                  <button key={p} onClick={() => setManualDiscount(p)}
-                    className="py-2 rounded-xl text-xs font-bold"
-                    style={{
-                      background: manualDiscount === p ? 'rgba(245,158,11,0.2)' : 'var(--muted)',
-                      border: `1px solid ${manualDiscount === p ? 'var(--primary)' : 'var(--border)'}`,
-                      color: manualDiscount === p ? 'var(--primary)' : '#94A3B8'
-                    }}>
-                    {p === 0 ? 'Tắt' : `${p}%`}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Section 4: Đề xuất ưu đãi tốt nhất */}
+            {/* Đề xuất ưu đãi tốt nhất */}
             <div className="p-4 rounded-xl space-y-2" style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
               <p className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>⭐ Đề xuất ưu đãi tối ưu nhất</p>
               
               <div className="space-y-1 text-xs">
                 {member && (
                   <div className="flex justify-between">
-                    <span style={{ color: '#94A3B8' }}>Hội viên ({member.rank}):</span>
+                    <span style={{ color: '#94A3B8' }}>Hội viên ({member.tierName}):</span>
                     <span className="font-mono-data font-bold">{fmt(memberDiscountAmt)}</span>
                   </div>
                 )}
@@ -648,12 +778,6 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
                   <div className="flex justify-between">
                     <span style={{ color: '#94A3B8' }}>Voucher ({appliedPromo.code}):</span>
                     <span className="font-mono-data font-bold">{fmt(promoDiscountAmt)}</span>
-                  </div>
-                )}
-                {manualDiscount > 0 && (
-                  <div className="flex justify-between">
-                    <span style={{ color: '#94A3B8' }}>Giảm tay ({manualDiscount}%):</span>
-                    <span className="font-mono-data font-bold">{fmt(manualDiscountAmt)}</span>
                   </div>
                 )}
               </div>
@@ -721,6 +845,7 @@ export default function POSView({ onNavigate, onLock, onTimekeeping, onEndShift 
                 <p className="text-xs mt-1" style={{ color: '#94A3B8' }}>Ngân hàng: <span className="font-bold">MB Bank</span></p>
               </div>
             )}
+            {paymentError && <p role="alert" className="text-sm font-semibold" style={{ color: '#F87171' }}>{paymentError}</p>}
             <button onClick={confirmPayment}
               className="w-full h-12 rounded-xl font-black text-base"
               style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)', color: '#0B0E14', border: 'none', boxShadow: '0 4px 16px rgba(245,158,11,0.3)' }}>

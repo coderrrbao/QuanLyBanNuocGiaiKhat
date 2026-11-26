@@ -1,335 +1,505 @@
-import { useState, useEffect } from 'react';
-
-type Status = 'pending' | 'cooking' | 'done' | 'expired';
-
-interface Batch {
-  id: number;
-  name: string;
-  qty: number;
-  unit: string;
-  startTime: string;
-  duration: number; // Thời gian nấu (phút)
-  shelfLife?: number; // Thời gian sử dụng tối đa sau khi nấu xong (phút, mặc định 240 phút = 4 tiếng)
-  status: Status;
-  note: string;
-}
-
-const statusLabel: Record<Status, string> = {
-  pending: 'Chờ nấu',
-  cooking: 'Đang nấu',
-  done: 'Còn hạn dùng',
-  expired: 'Đã hết hạn',
-};
-
-const statusColor: Record<Status, { bg: string; text: string }> = {
-  pending: { bg: 'rgba(245,158,11,0.12)', text: '#F59E0B' },
-  cooking: { bg: 'rgba(6,182,212,0.12)', text: '#06B6D4' },
-  done: { bg: 'rgba(16,185,129,0.12)', text: '#10B981' },
-  expired: { bg: 'rgba(248,113,113,0.12)', text: '#F87171' },
-};
-
-const btpOptions = ['Trân châu đen', 'Trân châu trắng', 'Thạch dừa', 'Kem phô mai', 'Pudding trứng', 'Sốt caramel', 'Xi rô đào', 'Nước cốt dừa'];
-
-function timeAgo(iso: string) {
-  const diff = (Date.now() - new Date(iso).getTime()) / 60000;
-  if (diff < 1) return 'vừa xong';
-  if (diff < 60) return `${Math.floor(diff)} phút trước`;
-  return `${Math.floor(diff / 60)} giờ trước`;
-}
-
-function Progress({ startTime, duration, status, shelfLife = 240 }: { startTime: string; duration: number; status: Status; shelfLife?: number }) {
-  const [pct, setPct] = useState(0);
-
-  useEffect(() => {
-    const update = () => {
-      const elapsed = (Date.now() - new Date(startTime).getTime()) / 60000;
-      if (status === 'cooking') {
-        setPct(Math.min(100, (elapsed / duration) * 100));
-      } else if (status === 'done') {
-        // Đếm ngược phần trăm thời gian sử dụng còn lại
-        const timeSinceDone = elapsed - duration;
-        const remainingPct = Math.max(0, 100 - (timeSinceDone / shelfLife) * 100);
-        setPct(remainingPct);
-      } else if (status === 'expired') {
-        setPct(100);
-      } else {
-        setPct(0);
-      }
-    };
-
-    update();
-    const t = setInterval(update, 5000);
-    return () => clearInterval(t);
-  }, [startTime, duration, status, shelfLife]);
-
-  return (
-    <div className="w-full h-1.5 rounded-full mt-2" style={{ background: 'rgba(255,255,255,0.06)' }}>
-      <div className="h-full rounded-full transition-all duration-1000"
-        style={{
-          width: `${pct}%`,
-          background: status === 'done' ? '#10B981' : status === 'expired' ? '#F87171' : 'linear-gradient(90deg,#F59E0B,#06B6D4)'
-        }} />
-    </div>
-  );
-}
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  semiProduct,
+  type SemiProductBatch,
+  type SemiProductBatchDetails,
+  type SemiProductCatalogItem,
+} from '../lib/api'
 
 interface Props { onBack: () => void }
 
+type BatchAction = { batch: SemiProductBatch; disposition: 'CANCEL' | 'WASTE' } | null
+
+const statusLabels: Record<SemiProductBatch['status'], string> = {
+  ACTIVE: 'Còn hạn',
+  DEPLETED: 'Đã dùng hết',
+  EXPIRED: 'Hết hạn',
+  DISPOSED: 'Đã hủy / hao hụt',
+}
+
+function amount(value: number | string) {
+  return Number(value).toLocaleString('vi-VN', { maximumFractionDigits: 2 })
+}
+
+function dateTime(value: string) {
+  return new Date(value).toLocaleString('vi-VN')
+}
+
+function isUnexpired(batch: SemiProductBatch) {
+  return batch.status === 'ACTIVE' && new Date(batch.expiresAt).getTime() > Date.now()
+}
+
 export default function CookingView({ onBack }: Props) {
-  const [batches, setBatches] = useState<Batch[]>([
-    { id: 1, name: 'Trân châu đen', qty: 5, unit: 'kg', startTime: new Date(Date.now() - 18 * 60000).toISOString(), duration: 25, shelfLife: 240, status: 'cooking', note: 'Mẻ sáng' },
-    { id: 2, name: 'Kem phô mai', qty: 3, unit: 'hộp', startTime: new Date(Date.now() - 90 * 60000).toISOString(), duration: 15, shelfLife: 240, status: 'done', note: '' },
-    { id: 3, name: 'Thạch dừa', qty: 2, unit: 'kg', startTime: new Date(Date.now() + 10 * 60000).toISOString(), duration: 20, shelfLife: 240, status: 'pending', note: 'Chờ nguyên liệu' },
-  ]);
+  const [catalog, setCatalog] = useState<SemiProductCatalogItem[]>([])
+  const [batches, setBatches] = useState<SemiProductBatch[]>([])
+  const [selectedProductId, setSelectedProductId] = useState<number | null>(null)
+  const [batchCount, setBatchCount] = useState('1')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [selectedBatch, setSelectedBatch] = useState<SemiProductBatchDetails | null>(null)
+  const [editingBatch, setEditingBatch] = useState<SemiProductBatch | null>(null)
+  const [editCount, setEditCount] = useState('')
+  const [editNote, setEditNote] = useState('')
+  const [remainingBatch, setRemainingBatch] = useState<SemiProductBatch | null>(null)
+  const [remainingQuantity, setRemainingQuantity] = useState('')
+  const [remainingReason, setRemainingReason] = useState('')
+  const [batchAction, setBatchAction] = useState<BatchAction>(null)
+  const [actionReason, setActionReason] = useState('')
 
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [form, setForm] = useState({ name: '', qty: 1, unit: 'kg', duration: 20, shelfLife: 240, note: '' });
+  const reload = useCallback(async () => {
+    const [catalogRows, batchRows] = await Promise.all([
+      semiProduct.getCatalog(),
+      semiProduct.findAll(),
+    ])
+    setCatalog(catalogRows)
+    setBatches(batchRows)
+  }, [])
 
-  const openAddForm = () => {
-    setEditingId(null);
-    setForm({ name: '', qty: 1, unit: 'kg', duration: 20, shelfLife: 240, note: '' });
-    setShowForm(true);
-  };
+  useEffect(() => {
+    let active = true
+    Promise.all([semiProduct.getCatalog(), semiProduct.findAll()])
+      .then(([catalogRows, batchRows]) => {
+        if (!active) return
+        setCatalog(catalogRows)
+        setBatches(batchRows)
+        setSelectedProductId(current => current ?? catalogRows[0]?.semiProductId ?? null)
+      })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu mẻ bán thành phẩm.')
+      })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
 
-  const openEditForm = (batch: Batch) => {
-    setEditingId(batch.id);
-    setForm({
-      name: batch.name,
-      qty: batch.qty,
-      unit: batch.unit,
-      duration: batch.duration,
-      shelfLife: batch.shelfLife || 240,
-      note: batch.note
-    });
-    setShowForm(true);
-  };
+  const selectedProduct = useMemo(
+    () => catalog.find(item => item.semiProductId === selectedProductId) ?? null,
+    [catalog, selectedProductId],
+  )
 
-  const handleSave = () => {
-    if (!form.name) return;
+  const recipePreview = selectedProduct?.components
+    .filter(component => component.recipeDetailId !== null)
+    .map(component => ({
+      ...component,
+      required: Math.ceil(
+        Number(component.quantity ?? 0)
+        * Number(batchCount || 0)
+        * (1 + Number(component.lossPercentage ?? 0) / 100)
+        * 100 - 1e-8,
+      ) / 100,
+    })) ?? []
 
-    if (editingId) {
-      // Sửa mẻ
-      setBatches(prev => prev.map(b => b.id === editingId ? { ...b, ...form } : b));
-    } else {
-      // Tạo mẻ mới
-      setBatches(prev => [...prev, {
-        id: Date.now(),
-        ...form,
-        startTime: new Date().toISOString(),
-        status: 'cooking',
-      }]);
+  const handleCreate = async () => {
+    setError('')
+    setSuccess('')
+    if (!selectedProduct || !selectedProduct.recipeId) {
+      setError('Chọn bán thành phẩm có công thức đang hoạt động.')
+      return
     }
-    setShowForm(false);
-  };
-
-  const deleteBatch = (id: number) => {
-    if (confirm('Bạn có chắc chắn muốn xóa mẻ này không?')) {
-      setBatches(prev => prev.filter(b => b.id !== id));
+    const count = Number(batchCount)
+    if (!Number.isFinite(count) || count < 0.01 || count > 99.99) {
+      setError('Số mẻ phải từ 0,01 đến 99,99.')
+      return
     }
-  };
+    try {
+      setSaving(true)
+      const created = await semiProduct.create({
+        semiProductId: selectedProduct.semiProductId,
+        batchCount: count,
+        note: note.trim() || undefined,
+      })
+      setSuccess(`Đã tạo mẻ ${created.batchCode}; nguyên liệu kho quầy đã được trừ theo FEFO.`)
+      setNote('')
+      await reload()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể tạo mẻ bán thành phẩm.')
+    } finally {
+      setSaving(false)
+    }
+  }
 
-  const updateStatus = (id: number, status: Status) => {
-    setBatches(prev => prev.map(b => b.id === id ? { ...b, status } : b));
-  };
+  const openDetails = async (batchId: number) => {
+    setError('')
+    try {
+      setSelectedBatch(await semiProduct.findById(batchId))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không tải được chi tiết mẻ.')
+    }
+  }
 
-  const counts = { pending: 0, cooking: 0, done: 0, expired: 0 };
-  batches.forEach(b => counts[b.status]++);
+  const saveEdit = async () => {
+    if (!editingBatch) return
+    setError('')
+    setSuccess('')
+    try {
+      setSaving(true)
+      await semiProduct.update(editingBatch.batchId, {
+        batchCount: editCount ? Number(editCount) : undefined,
+        note: editNote,
+      })
+      setEditingBatch(null)
+      setSuccess('Đã cập nhật mẻ; lô tiêu hao cũ được hoàn nguyên và nguyên liệu mới đã được trừ.')
+      await reload()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật mẻ.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveRemaining = async () => {
+    if (!remainingBatch) return
+    setError('')
+    setSuccess('')
+    try {
+      setSaving(true)
+      await semiProduct.updateRemaining(remainingBatch.batchId, {
+        remainingQuantity: Number(remainingQuantity),
+        reason: remainingReason.trim(),
+      })
+      setRemainingBatch(null)
+      setSuccess('Đã cập nhật số lượng còn lại.')
+      await reload()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật số lượng còn lại.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const saveDisposition = async () => {
+    if (!batchAction) return
+    setError('')
+    setSuccess('')
+    try {
+      setSaving(true)
+      await semiProduct.dispose(batchAction.batch.batchId, {
+        disposition: batchAction.disposition,
+        reason: actionReason.trim(),
+      })
+      setSuccess(batchAction.disposition === 'CANCEL'
+        ? 'Đã hủy mẻ ghi nhầm và hoàn nguyên nguyên liệu.'
+        : 'Đã ghi nhận phần BTP hư hỏng/hao hụt.')
+      setBatchAction(null)
+      setActionReason('')
+      await reload()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không thể xử lý mẻ.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const closeDetails = () => setSelectedBatch(null)
 
   return (
-    <div className="flex flex-col h-screen" style={{ background: 'var(--background)' }}>
-      {/* Header */}
-      <header className="px-6 py-4 flex items-center gap-4 shrink-0"
+    <div className="flex h-screen flex-col" style={{ background: 'var(--background)' }}>
+      <header className="flex shrink-0 items-center gap-4 px-6 py-4"
         style={{ background: 'var(--card)', borderBottom: '1px solid var(--border)' }}>
-        <button onClick={onBack} className="w-9 h-9 rounded-xl flex items-center justify-center"
+        <button onClick={onBack} className="h-9 w-9 rounded-xl"
           style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#94A3B8' }}>←</button>
         <div>
-          <h1 className="font-black text-xl">👨‍🍳 Nấu BTP / Bán thành phẩm</h1>
-          <p className="text-xs" style={{ color: '#94A3B8' }}>Quản lý các mẻ nguyên liệu chế biến và hạn sử dụng</p>
+          <h1 className="font-black text-xl">Nấu bán thành phẩm</h1>
+          <p className="text-xs" style={{ color: '#94A3B8' }}>Trừ kho quầy theo công thức · Theo dõi hạn sử dụng</p>
         </div>
         <div className="flex-1" />
-        <button onClick={openAddForm}
-          className="px-4 py-2.5 rounded-xl text-sm font-bold"
-          style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)', color: '#0B0E14', border: 'none', boxShadow: '0 4px 12px rgba(245,158,11,0.25)' }}>
-          + Tạo mẻ mới
+        <button onClick={() => void reload().catch(reason => setError(reason instanceof Error ? reason.message : 'Không tải lại được dữ liệu.'))}
+          className="rounded-xl px-4 py-2 text-sm font-bold"
+          style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#CBD5E1' }}>
+          Tải lại
         </button>
       </header>
 
-      <div className="flex-1 overflow-auto p-6 flex flex-col gap-6">
-        {/* Stats Row */}
-        <div className="grid grid-cols-4 gap-4">
-          {(Object.entries(statusLabel) as [Status, string][]).map(([k, label]) => (
-            <div key={k} className="rounded-2xl p-4"
-              style={{ background: 'var(--card)', border: `1px solid ${statusColor[k].bg}` }}>
-              <p className="text-xs font-bold uppercase tracking-widest" style={{ color: statusColor[k].text }}>{label}</p>
-              <p className="text-3xl font-black mt-1" style={{ color: statusColor[k].text }}>{counts[k]}</p>
+      {error && <p role="alert" className="px-6 pt-3 text-sm font-semibold" style={{ color: '#F87171' }}>{error}</p>}
+      {success && <p role="status" className="px-6 pt-3 text-sm font-semibold" style={{ color: '#10B981' }}>{success}</p>}
+
+      <main className="flex-1 overflow-auto p-5">
+        <section className="mb-5 grid gap-5 rounded-2xl p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
+          style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+          <div className="space-y-4">
+            <div>
+              <h2 className="font-black">Tạo mẻ mới</h2>
+              <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>Chỉ ghi nhận thành công khi đủ nguyên liệu kho quầy.</p>
             </div>
-          ))}
-        </div>
-
-        {/* Batch Cards */}
-        <div className="grid grid-cols-3 gap-4">
-          {batches.map(b => {
-            const elapsedMinutes = Math.max(0, (Date.now() - new Date(b.startTime).getTime()) / 60000);
-            
-            // Tính thời gian sử dụng còn lại (tính từ khi hoàn thành)
-            const shelfLife = b.shelfLife || 240;
-            const timeCookingEnded = b.duration; // Thời gian nấu hoàn thành
-            const remainingUseMinutes = Math.max(0, (timeCookingEnded + shelfLife) - elapsedMinutes);
-            const remainingHours = Math.floor(remainingUseMinutes / 60);
-            const remainingMins = Math.ceil(remainingUseMinutes % 60);
-
-            return (
-              <div key={b.id} className="rounded-2xl p-5 flex flex-col gap-3"
-                style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <p className="font-black text-base">{b.name}</p>
-                    <p className="text-sm font-semibold mt-0.5" style={{ color: '#94A3B8' }}>
-                      {b.qty} {b.unit} · Nấu {b.duration} phút
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-1 rounded-lg text-xs font-bold"
-                      style={{ background: statusColor[b.status].bg, color: statusColor[b.status].text }}>
-                      {statusLabel[b.status]}
+            <label className="block text-xs font-bold" style={{ color: '#94A3B8' }}>
+              Bán thành phẩm
+              <select value={selectedProductId ?? ''} onChange={event => setSelectedProductId(Number(event.target.value) || null)}
+                className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }}>
+                {catalog.map(item => (
+                  <option key={item.semiProductId} value={item.semiProductId}>
+                    {item.semiProductName}{item.recipeId ? '' : ' — chưa có công thức'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-bold" style={{ color: '#94A3B8' }}>
+              Số mẻ
+              <input type="number" min="0.01" max="99.99" step="0.01" value={batchCount}
+                onChange={event => setBatchCount(event.target.value)}
+                className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+            </label>
+            <label className="block text-xs font-bold" style={{ color: '#94A3B8' }}>
+              Ghi chú
+              <input value={note} onChange={event => setNote(event.target.value)} maxLength={500}
+                className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+            </label>
+            <button disabled={saving || !selectedProduct?.recipeId} onClick={() => void handleCreate()}
+              className="w-full rounded-xl py-3 text-sm font-black disabled:opacity-50"
+              style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)', color: '#0B0E14' }}>
+              {saving ? 'Đang ghi nhận...' : 'Tạo mẻ và trừ nguyên liệu'}
+            </button>
+          </div>
+          <div className="rounded-xl p-4" style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
+            <div className="flex flex-wrap justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold">Định lượng công thức</h3>
+                <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>
+                  {selectedProduct?.recipeNote || selectedProduct?.storageGuide || 'Chọn công thức để xem nguyên liệu.'}
+                </p>
+              </div>
+              {selectedProduct && (
+                <span className="text-xs font-bold" style={{ color: '#F59E0B' }}>
+                  Dự kiến {amount(Number(selectedProduct.batchStandardOutput) * Number(batchCount || 0))} {selectedProduct.outputUnit}
+                </span>
+              )}
+            </div>
+            {recipePreview.length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {recipePreview.map(component => (
+                  <div key={component.recipeDetailId} className="flex justify-between gap-3 text-xs">
+                    <span style={{ color: '#CBD5E1' }}>
+                      {component.componentName ?? 'Thành phần'}
+                      {component.isOptional ? ' (tùy chọn)' : ''}
+                    </span>
+                    <span className="font-mono-data font-bold">
+                      {amount(component.required)} {component.componentUnit}
                     </span>
                   </div>
-                </div>
-
-                <Progress startTime={b.startTime} duration={b.duration} shelfLife={b.shelfLife} status={b.status} />
-
-                <div className="grid grid-cols-2 gap-2 text-xs" style={{ color: '#64748B' }}>
-                  <div>Nấu từ: <span className="font-semibold" style={{ color: '#94A3B8' }}>{timeAgo(b.startTime)}</span></div>
-                  
-                  {/* Hiển thị thời gian sử dụng còn lại khi đã nấu xong */}
-                  {b.status === 'done' && (
-                    <div>Hạn sử dụng còn: <span className="font-mono-data font-bold" style={{ color: '#10B981' }}>
-                      {remainingHours > 0 ? `${remainingHours}h ` : ''}{remainingMins} phút
-                    </span></div>
-                  )}
-
-                  {b.status === 'cooking' && (
-                    <div>Còn nấu: <span className="font-mono-data font-bold" style={{ color: '#06B6D4' }}>
-                      {Math.ceil(Math.max(0, b.duration - elapsedMinutes))} phút
-                    </span></div>
-                  )}
-                </div>
-
-                {b.note && <p className="text-xs rounded-lg px-3 py-2" style={{ background: 'var(--muted)', color: '#94A3B8' }}>{b.note}</p>}
-
-                {/* Các nút hành động */}
-                <div className="flex items-center gap-2 mt-1">
-                  {b.status === 'pending' && (
-                    <button onClick={() => updateStatus(b.id, 'cooking')}
-                      className="flex-1 py-2 rounded-xl text-xs font-bold"
-                      style={{ background: 'rgba(6,182,212,0.12)', color: '#06B6D4', border: '1px solid rgba(6,182,212,0.25)' }}>
-                      ▶ Bắt đầu nấu
-                    </button>
-                  )}
-                  {b.status === 'cooking' && (
-                    <button onClick={() => updateStatus(b.id, 'done')}
-                      className="flex-1 py-2 rounded-xl text-xs font-bold"
-                      style={{ background: 'rgba(16,185,129,0.12)', color: '#10B981', border: '1px solid rgba(16,185,129,0.25)' }}>
-                      ✓ Hoàn thành
-                    </button>
-                  )}
-                  {(b.status === 'done' || b.status === 'cooking') && (
-                    <button onClick={() => updateStatus(b.id, 'expired')}
-                      className="py-2 px-3 rounded-xl text-xs font-bold"
-                      style={{ background: 'rgba(248,113,113,0.08)', color: '#F87171', border: '1px solid rgba(248,113,113,0.2)' }}>
-                      Hết hạn
-                    </button>
-                  )}
-
-                  {/* Nút Sửa */}
-                  <button onClick={() => openEditForm(b)}
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-xs"
-                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#94A3B8' }}
-                    title="Chỉnh sửa">✏️</button>
-
-                  {/* Nút Xóa */}
-                  <button onClick={() => deleteBatch(b.id)}
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-xs"
-                    style={{ background: 'rgba(248,113,113,0.1)', border: '1px solid rgba(248,113,113,0.2)', color: '#F87171' }}
-                    title="Xóa mẻ">🗑️</button>
-                </div>
+                ))}
               </div>
-            );
-          })}
-        </div>
-      </div>
+            ) : (
+              <p className="mt-4 text-xs" style={{ color: '#F87171' }}>Công thức chưa có thành phần để sản xuất.</p>
+            )}
+          </div>
+        </section>
 
-      {/* Form Dialog (Dùng chung cho Tạo mới & Sửa) */}
-      {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center"
-          style={{ background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)' }}>
-          <div className="w-96 rounded-2xl p-6 flex flex-col gap-4"
-            style={{ background: 'var(--card)', border: '1px solid var(--border)', boxShadow: '0 32px 64px rgba(0,0,0,0.5)' }}>
-            <div className="flex items-center justify-between">
-              <h3 className="font-black text-lg">{editingId ? 'Chỉnh sửa mẻ' : 'Tạo mẻ mới'}</h3>
-              <button onClick={() => setShowForm(false)} style={{ color: '#94A3B8' }}>✕</button>
-            </div>
+        <section className="overflow-hidden rounded-2xl"
+          style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+          <div className="flex items-center justify-between gap-3 px-5 py-4"
+            style={{ borderBottom: '1px solid var(--border)' }}>
             <div>
-              <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Bán thành phẩm</label>
-              <select value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }}>
-                <option value="">-- Chọn BTP --</option>
-                {btpOptions.map(o => <option key={o} value={o}>{o}</option>)}
-              </select>
+              <h2 className="font-black">Mẻ bán thành phẩm tại chi nhánh</h2>
+              <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>Danh sách bao gồm mẻ đã dùng, hết hạn và đã hủy.</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Số lượng</label>
-                <input type="number" value={form.qty} onChange={e => setForm(f => ({ ...f, qty: Number(e.target.value) }))}
-                  className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
-              </div>
-              <div>
-                <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Đơn vị</label>
-                <select value={form.unit} onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
-                  className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }}>
-                  {['kg', 'lít', 'hộp', 'gói', 'cái'].map(u => <option key={u}>{u}</option>)}
-                </select>
-              </div>
+            <span className="rounded-lg px-3 py-1 text-xs font-bold"
+              style={{ background: 'var(--muted)', color: '#CBD5E1' }}>{batches.length} mẻ</span>
+          </div>
+          {loading ? (
+            <p className="p-5 text-sm" style={{ color: '#94A3B8' }}>Đang tải mẻ...</p>
+          ) : batches.length === 0 ? (
+            <p className="p-5 text-sm" style={{ color: '#94A3B8' }}>Chưa có mẻ bán thành phẩm tại chi nhánh này.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead>
+                  <tr style={{ borderBottom: '1px solid var(--border)' }}>
+                    {['Mẻ / BTP', 'Số lượng còn', 'Người nấu', 'Thời gian nấu', 'Hạn dùng', 'Trạng thái', 'Thao tác'].map(label => (
+                      <th key={label} className="px-4 py-3 text-xs font-bold uppercase" style={{ color: '#64748B' }}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {batches.map(batch => {
+                    const canEdit = isUnexpired(batch)
+                      && batch.hasConsumptionLedger
+                      && Number(batch.remainingQuantity) === Number(batch.actualProducedQuantity)
+                    const canAdjust = isUnexpired(batch)
+                    const canDispose = ['ACTIVE', 'EXPIRED'].includes(batch.status)
+                      && Number(batch.remainingQuantity) > 0
+                    const canCancel = isUnexpired(batch)
+                      && batch.hasConsumptionLedger
+                      && Number(batch.remainingQuantity) === Number(batch.actualProducedQuantity)
+                    return (
+                      <tr key={batch.batchId} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td className="px-4 py-3">
+                          <p className="font-bold">{batch.semiProductName}</p>
+                          <p className="mt-0.5 font-mono-data text-xs" style={{ color: '#64748B' }}>{batch.batchCode}</p>
+                        </td>
+                        <td className="px-4 py-3 font-mono-data font-bold">
+                          {amount(batch.remainingQuantity)} / {amount(batch.actualProducedQuantity)} {batch.outputUnit}
+                        </td>
+                        <td className="px-4 py-3 text-xs">{batch.cookedByName ?? '—'}</td>
+                        <td className="px-4 py-3 text-xs">{dateTime(batch.cookedAt)}</td>
+                        <td className="px-4 py-3 text-xs">{dateTime(batch.expiresAt)}</td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-lg px-2.5 py-1 text-xs font-bold"
+                            style={{
+                              background: batch.status === 'ACTIVE' ? 'rgba(16,185,129,0.12)' : 'rgba(148,163,184,0.12)',
+                              color: batch.status === 'ACTIVE' ? '#10B981' : '#94A3B8',
+                            }}>{statusLabels[batch.status]}</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            <button onClick={() => void openDetails(batch.batchId)}
+                              className="rounded-lg px-2 py-1.5 text-xs font-bold"
+                              style={{ background: 'var(--muted)', color: '#CBD5E1' }}>Chi tiết</button>
+                            <button disabled={!canEdit} onClick={() => {
+                              setEditingBatch(batch)
+                              setEditCount(String(batch.batchCount))
+                              setEditNote(batch.note ?? '')
+                            }} className="rounded-lg px-2 py-1.5 text-xs font-bold disabled:opacity-40"
+                              style={{ background: 'rgba(245,158,11,0.12)', color: '#F59E0B' }}>Sửa</button>
+                            <button disabled={!canAdjust} onClick={() => {
+                              setRemainingBatch(batch)
+                              setRemainingQuantity(String(batch.remainingQuantity))
+                              setRemainingReason('')
+                            }} className="rounded-lg px-2 py-1.5 text-xs font-bold disabled:opacity-40"
+                              style={{ background: 'rgba(6,182,212,0.12)', color: '#06B6D4' }}>Còn lại</button>
+                            <button disabled={!canCancel} onClick={() => {
+                              setBatchAction({ batch, disposition: 'CANCEL' })
+                              setActionReason('')
+                            }} className="rounded-lg px-2 py-1.5 text-xs font-bold disabled:opacity-40"
+                              style={{ background: 'rgba(148,163,184,0.12)', color: '#CBD5E1' }}>Hủy ghi nhầm</button>
+                            <button disabled={!canDispose} onClick={() => {
+                              setBatchAction({ batch, disposition: 'WASTE' })
+                              setActionReason('')
+                            }} className="rounded-lg px-2 py-1.5 text-xs font-bold disabled:opacity-40"
+                              style={{ background: 'rgba(248,113,113,0.12)', color: '#F87171' }}>Hao hụt</button>
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Thời gian nấu (phút)</label>
-                <input type="number" value={form.duration} onChange={e => setForm(f => ({ ...f, duration: Number(e.target.value) }))}
-                  className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
-              </div>
-              <div>
-                <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Hạn dùng (phút)</label>
-                <input type="number" value={form.shelfLife} onChange={e => setForm(f => ({ ...f, shelfLife: Number(e.target.value) }))}
-                  placeholder=" Mặc định 240 phút"
-                  className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                  style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
-              </div>
-            </div>
-            <div>
-              <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Ghi chú</label>
-              <input type="text" value={form.note} onChange={e => setForm(f => ({ ...f, note: e.target.value }))}
-                placeholder="Tùy chọn..."
-                className="w-full mt-1 px-4 py-2.5 rounded-xl text-sm outline-none"
-                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
-            </div>
-            <div className="flex gap-3 mt-2">
-              <button onClick={() => setShowForm(false)}
-                className="flex-1 py-2.5 rounded-xl text-sm font-bold"
-                style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#94A3B8' }}>Hủy</button>
-              <button onClick={handleSave}
-                className="flex-1 py-2.5 rounded-xl text-sm font-bold"
-                style={{ background: 'linear-gradient(135deg,#F59E0B,#D97706)', color: '#0B0E14', border: 'none' }}>
-                {editingId ? 'Cập nhật' : 'Tạo mẻ'}
-              </button>
-            </div>
+          )}
+        </section>
+      </main>
+
+      {(editingBatch || remainingBatch || batchAction || selectedBatch) && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-auto p-4"
+          style={{ background: 'rgba(0,0,0,0.72)', backdropFilter: 'blur(4px)' }}>
+          <div className="my-auto w-full max-w-xl rounded-2xl p-5"
+            style={{ background: 'var(--card)', border: '1px solid var(--border)' }}>
+            {editingBatch && (
+              <>
+                <h2 className="text-lg font-black">Sửa mẻ {editingBatch.batchCode}</h2>
+                <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>Chỉ sửa được mẻ chưa sử dụng, chưa hết hạn và do bạn tạo trong ca hiện tại.</p>
+                <label className="mt-4 block text-xs font-bold" style={{ color: '#94A3B8' }}>Số mẻ
+                  <input type="number" min="0.01" max="99.99" step="0.01" value={editCount}
+                    onChange={event => setEditCount(event.target.value)}
+                    className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                </label>
+                <label className="mt-3 block text-xs font-bold" style={{ color: '#94A3B8' }}>Ghi chú
+                  <input value={editNote} onChange={event => setEditNote(event.target.value)}
+                    className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                </label>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button onClick={() => setEditingBatch(null)} className="rounded-xl px-4 py-2 text-sm">Đóng</button>
+                  <button disabled={saving} onClick={() => void saveEdit()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
+                    style={{ background: 'var(--primary)', color: '#0B0E14' }}>Lưu</button>
+                </div>
+              </>
+            )}
+
+            {remainingBatch && (
+              <>
+                <h2 className="text-lg font-black">Cập nhật lượng còn lại</h2>
+                <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>{remainingBatch.semiProductName} · tồn hiện tại {amount(remainingBatch.remainingQuantity)} {remainingBatch.outputUnit}. Chỉ được giảm tồn, không tăng tồn thủ công.</p>
+                <label className="mt-4 block text-xs font-bold" style={{ color: '#94A3B8' }}>Số lượng đếm được
+                  <input type="number" min="0" max={Number(remainingBatch.remainingQuantity)} step="0.01" value={remainingQuantity}
+                    onChange={event => setRemainingQuantity(event.target.value)}
+                    className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                </label>
+                <label className="mt-3 block text-xs font-bold" style={{ color: '#94A3B8' }}>Lý do điều chỉnh
+                  <input value={remainingReason} onChange={event => setRemainingReason(event.target.value)}
+                    className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                </label>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button onClick={() => setRemainingBatch(null)} className="rounded-xl px-4 py-2 text-sm">Đóng</button>
+                  <button disabled={saving || !remainingReason.trim()} onClick={() => void saveRemaining()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
+                    style={{ background: 'var(--primary)', color: '#0B0E14' }}>Lưu tồn</button>
+                </div>
+              </>
+            )}
+
+            {batchAction && (
+              <>
+                <h2 className="text-lg font-black">
+                  {batchAction.disposition === 'CANCEL' ? 'Hủy mẻ ghi nhầm' : 'Ghi nhận BTP hư hỏng'}
+                </h2>
+                <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>
+                  {batchAction.disposition === 'CANCEL'
+                    ? 'Chỉ mẻ chưa dùng mới được hủy; nguyên liệu đã trừ sẽ được hoàn lại.'
+                    : `Phần còn lại (${amount(batchAction.batch.remainingQuantity)} ${batchAction.batch.outputUnit}) sẽ được ghi hao hụt, không hoàn nguyên liệu.`}
+                </p>
+                <label className="mt-4 block text-xs font-bold" style={{ color: '#94A3B8' }}>Lý do
+                  <input value={actionReason} onChange={event => setActionReason(event.target.value)}
+                    className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
+                    style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
+                </label>
+                <div className="mt-5 flex justify-end gap-2">
+                  <button onClick={() => setBatchAction(null)} className="rounded-xl px-4 py-2 text-sm">Đóng</button>
+                  <button disabled={saving || !actionReason.trim()} onClick={() => void saveDisposition()} className="rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-50"
+                    style={{ background: batchAction.disposition === 'CANCEL' ? 'var(--primary)' : '#EF4444', color: '#fff' }}>
+                    Xác nhận
+                  </button>
+                </div>
+              </>
+            )}
+
+            {selectedBatch && (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-black">{selectedBatch.semiProductName}</h2>
+                    <p className="mt-1 font-mono-data text-xs" style={{ color: '#94A3B8' }}>{selectedBatch.batchCode}</p>
+                  </div>
+                  <button onClick={closeDetails} className="rounded-lg px-3 py-1.5 text-sm"
+                    style={{ background: 'var(--muted)', color: '#CBD5E1' }}>Đóng</button>
+                </div>
+                <p className="mt-3 text-xs" style={{ color: '#94A3B8' }}>
+                  {amount(selectedBatch.remainingQuantity)} / {amount(selectedBatch.actualProducedQuantity)} {selectedBatch.outputUnit}
+                  {' · '}Hết hạn {dateTime(selectedBatch.expiresAt)}
+                </p>
+                <p className="mt-4 whitespace-pre-wrap text-xs" style={{ color: '#94A3B8' }}>
+                  {selectedBatch.note || 'Không có ghi chú cho mẻ này.'}
+                </p>
+                <h3 className="mt-5 text-sm font-bold">Nguyên liệu/lô đã tiêu hao</h3>
+                <div className="mt-2 max-h-52 space-y-2 overflow-auto">
+                  {selectedBatch.consumptions.map(item => (
+                    <div key={item.consumptionId} className="rounded-lg p-2 text-xs"
+                      style={{ background: 'var(--muted)', color: item.reversedAt ? '#64748B' : '#CBD5E1' }}>
+                      <p className="font-bold">
+                        {item.reversedAt ? 'Đã hoàn nguyên · ' : ''}
+                        {item.componentName}: {amount(item.quantity)} {item.componentUnit}
+                      </p>
+                      <p className="mt-1">
+                        {item.counterBatchCode ? `Lô quầy ${item.counterBatchCode}` : `Mẻ BTP ${item.sourceBatchCode ?? '—'}`}
+                        {' · '}đơn giá {amount(item.unitCost)}
+                      </p>
+                      {item.reversalReason && <p className="mt-1">Lý do hoàn nguyên: {item.reversalReason}</p>}
+                    </div>
+                  ))}
+                  {selectedBatch.consumptions.length === 0 && (
+                    <p className="text-xs" style={{ color: '#64748B' }}>Không có bản ghi tiêu hao. Mẻ có thể được tạo trước khi bật theo dõi lô.</p>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
     </div>
-  );
+  )
 }
