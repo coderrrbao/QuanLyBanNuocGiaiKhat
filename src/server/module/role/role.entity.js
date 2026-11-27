@@ -20,7 +20,7 @@ export class Role {
   static CODES = Object.freeze({
     ADMIN: 'ADMIN',
     MANAGER: 'MANAGER',
-    CASHIER: 'CASHIER',
+    STAFF: 'STAFF',
   });
 
   static PLATFORMS = Object.freeze({
@@ -36,8 +36,8 @@ export class Role {
     return this.code === Role.CODES.MANAGER;
   }
 
-  isCashier() {
-    return this.code === Role.CODES.CASHIER;
+  isStaff() {
+    return this.code === Role.CODES.STAFF;
   }
 
   canAccessAdminPortal() {

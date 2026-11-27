@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import * as XLSX from 'xlsx'
 import {
   authStore,
   invoice,
@@ -13,7 +14,6 @@ function fmt(value: number | string) {
 const paymentLabels: Record<string, { label: string; color: string }> = {
   CASH: { label: 'Tiền mặt', color: '#10b981' },
   bankTransfer: { label: 'Chuyển khoản', color: '#6366f1' },
-  WALLET: { label: 'Ví điện tử', color: '#f59e0b' },
 }
 
 export default function Invoices({
@@ -68,6 +68,23 @@ export default function Invoices({
   const cancelledCount = records.filter(record => record.processingStatus.toLowerCase() === 'cancelled').length
   const paidRevenue = paidRecords.reduce((sum, record) => sum + Number(record.finalAmount), 0)
 
+  const exportInvoices = () => {
+    const rows = filtered.map(record => ({
+      'Mã hóa đơn': record.invoiceCode,
+      'Thời gian': new Date(record.createdAt).toLocaleString('vi-VN'),
+      'Thu ngân': record.employeeNameSnapshot ?? '',
+      'Tổng tiền': Number(record.totalAmount),
+      'Giảm giá': Number(record.discountAmount),
+      'Thành tiền': Number(record.finalAmount),
+      'Phương thức thanh toán': paymentLabels[record.paymentMethod]?.label ?? record.paymentMethod,
+      'Trạng thái': record.processingStatus,
+    }))
+    const worksheet = XLSX.utils.json_to_sheet(rows)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Danh mục hóa đơn')
+    XLSX.writeFile(workbook, `danh-muc-hoa-don-${new Date().toISOString().slice(0, 10)}.xlsx`)
+  }
+
   const openDetail = async (record: AdminInvoiceRecord) => {
     setError('')
     try {
@@ -106,7 +123,12 @@ export default function Invoices({
             </span>
           </div>
         </div>
-        <input type="date" value={dateFilter} onChange={event => setDateFilter(event.target.value)} style={{ fontSize: 12.5 }} />
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input type="date" value={dateFilter} onChange={event => setDateFilter(event.target.value)} style={{ fontSize: 12.5 }} />
+          <button type="button" className="btn btn-secondary" onClick={exportInvoices} disabled={filtered.length === 0}>
+            ↓ Xuất Excel
+          </button>
+        </div>
       </div>
 
       {error && <div role="alert" style={{ marginBottom: 12, color: '#b91c1c', background: '#fef2f2', borderRadius: 8, padding: '10px 12px' }}>{error}</div>}
@@ -167,18 +189,52 @@ export default function Invoices({
 
       {detail && (
         <div className="modal-backdrop">
-          <div style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 480, maxHeight: '90vh', overflow: 'auto' }}>
-            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between' }}>
-              <div><div style={{ fontSize: 17, fontWeight: 700 }}>{detail.invoiceCode}</div><div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{new Date(detail.createdAt).toLocaleString('vi-VN')}</div></div>
-              <button onClick={() => setDetail(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: '#9ca3af' }}>×</button>
+          <div className="invoice-print" style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 480, maxHeight: '90vh', overflow: 'auto' }}>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f3f4f6', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+              <div>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>{detail.invoiceCode}</div>
+                <div style={{ fontSize: 12, color: '#9ca3af', marginTop: 2 }}>{new Date(detail.createdAt).toLocaleString('vi-VN')}</div>
+                <div style={{ fontSize: 12, color: '#6b7280', marginTop: 3 }}>{detail.branchNameSnapshot ?? storeName} · {detail.employeeNameSnapshot ?? '—'}</div>
+                {detail.customerNameSnapshot && <div style={{ fontSize: 12, color: '#6b7280', marginTop: 3 }}>Khách hàng: {detail.customerNameSnapshot}</div>}
+              </div>
+              <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => window.print()}>In hóa đơn</button>
+                <button onClick={() => setDetail(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 22, color: '#9ca3af' }}>×</button>
+              </div>
             </div>
             <div style={{ padding: 24 }}>
               {detail.items.map(item => (
-                <div key={item.detailId} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px dashed #f3f4f6', fontSize: 13.5 }}>
-                  <span>{item.productName}{item.sizeName ? ` · ${item.sizeName}` : ''} × {item.quantity}</span><strong>{fmt(item.subtotal)}</strong>
+                <div key={item.detailId} style={{ padding: '8px 0', borderBottom: '1px dashed #f3f4f6', fontSize: 13.5 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span>{item.productName}{item.sizeName ? ` · ${item.sizeName}` : ''} × {item.quantity}</span>
+                    <strong>{fmt(item.subtotal)}</strong>
+                  </div>
+                  <div style={{ marginTop: 3, fontSize: 11, color: '#6b7280' }}>Đá {item.icePercentage}% · Đường {item.sugarPercentage}%</div>
+                  {item.toppings.map((topping, index) => (
+                    <div key={`${item.detailId}-topping-${index}`} style={{ display: 'flex', justifyContent: 'space-between', marginTop: 3, paddingLeft: 10, fontSize: 11, color: '#6b7280' }}>
+                      <span>+ {topping.toppingName} × {topping.quantity}</span>
+                      <span>{fmt(topping.subtotal)}</span>
+                    </div>
+                  ))}
                 </div>
               ))}
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}><strong>Tổng cộng</strong><strong style={{ color: '#0ea5a0', fontSize: 18 }}>{fmt(detail.finalAmount)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 14 }}><span>Tạm tính</span><strong>{fmt(detail.totalAmount)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}><span>Giảm giá</span><strong>-{fmt(detail.discountAmount)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, borderTop: '1px solid #e5e7eb', paddingTop: 10 }}><strong>Thành tiền</strong><strong style={{ color: '#0ea5a0', fontSize: 18 }}>{fmt(detail.finalAmount)}</strong></div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, fontSize: 12, color: '#6b7280' }}>
+                <span>Thanh toán</span>
+                <span>{paymentLabels[detail.paymentMethod]?.label ?? detail.paymentMethod}</span>
+              </div>
+              {detail.paymentMethod === 'CASH' && (
+                <>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 5, fontSize: 12, color: '#6b7280' }}>
+                    <span>Khách đưa</span><span>{fmt(detail.cashReceived)}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 5, fontSize: 12, color: '#6b7280' }}>
+                    <span>Tiền thối</span><span>{fmt(detail.changeAmount)}</span>
+                  </div>
+                </>
+              )}
               {detail.cancelReason && <div style={{ marginTop: 12, background: '#fef2f2', color: '#991b1b', borderRadius: 8, padding: '10px 14px', fontSize: 13 }}>Lý do hủy: {detail.cancelReason}</div>}
             </div>
           </div>
@@ -206,6 +262,24 @@ export default function Invoices({
           </div>
         </div>
       )}
+      <style>{`
+        @media print {
+          body * { visibility: hidden !important; }
+          .invoice-print, .invoice-print * { visibility: visible !important; }
+          .invoice-print {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100% !important;
+            max-width: none !important;
+            max-height: none !important;
+            overflow: visible !important;
+            border-radius: 0 !important;
+            color: #111 !important;
+            box-shadow: none !important;
+          }
+          .invoice-print .no-print { display: none !important; }
+        }
+      `}</style>
     </div>
   )
 }

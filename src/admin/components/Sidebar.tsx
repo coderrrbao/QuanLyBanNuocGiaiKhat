@@ -14,6 +14,7 @@ const hqSections: { label: string; emoji: string; items: NavItem[] }[] = [
       { id: 'revenue',      label: 'Báo cáo doanh thu & P&L', icon: '💰' },
       { id: 'operating-expenses', label: 'Chi phí vận hành', icon: '₫' },
       { id: 'hq-monitor',   label: 'Giám sát vận hành',       icon: '◉', badge: 4 },
+      { id: 'alerts',       label: 'Cảnh báo & Rủi ro',       icon: '⚑' },
       { id: 'chain-staff',  label: 'Quản trị nhân sự chuỗi',  icon: '◎' },
       { id: 'accounts',     label: 'Quản lý tài khoản',       icon: '👤' },
     ],
@@ -26,7 +27,7 @@ const hqSections: { label: string; emoji: string; items: NavItem[] }[] = [
       { id: 'import',             label: 'Nhập kho từ NCC',          icon: '+' },
       { id: 'warehouse-transfer', label: 'Điều chuyển kho',          icon: '⇄' },
       { id: 'warehouse-audit',    label: 'Kiểm kê kho tổng',        icon: '≡' },
-      { id: 'warehouse-disposal', label: 'Hủy kho & Trả hàng NCC',  icon: '✕' },
+      { id: 'warehouse-disposal', label: 'Hủy kho & Hao hụt',       icon: '✕' },
     ],
   },
   {
@@ -68,18 +69,44 @@ const branchSections: { label: string; emoji: string; items: NavItem[] }[] = [
       { id: 'shop-stock', label: 'Kho cửa hàng & quầy', icon: '▤' },
       { id: 'transfer-confirm', label: 'Xác nhận điều chuyển', icon: '⇄', badge: 2 },
       { id: 'inventory',  label: 'Kiểm kê kho chi nhánh',  icon: '≡' },
+      { id: 'counter-inventory-audit', label: 'Kiểm kê kho quầy', icon: '≋' },
       { id: 'disposal',   label: 'Báo hủy kho & Đổ vỡ', icon: '✕', badge: 1 },
     ],
   },
 ]
 
+export const managerViewIds = new Set([
+  'invoices',
+  'operating-expenses',
+  'shifts',
+  'shop-stock',
+  'inventory',
+  'counter-inventory-audit',
+])
+
 const managerSections: { label: string; emoji: string; items: NavItem[] }[] = [
   {
-    label: 'Quản lý chi nhánh',
-    emoji: '₫',
+    label: 'Bán hàng & Đơn hàng',
+    emoji: '📈',
     items: [
       { id: 'invoices', label: 'Lịch sử hóa đơn & Hủy đơn', icon: '▦' },
       { id: 'operating-expenses', label: 'Chi phí vận hành', icon: '₫' },
+    ],
+  },
+  {
+    label: 'Ca làm',
+    emoji: '👥',
+    items: [
+      { id: 'shifts', label: 'Quản lí phiên ca & Két tiền', icon: '◷' },
+    ],
+  },
+  {
+    label: 'Kho tại quán',
+    emoji: '📦',
+    items: [
+      { id: 'shop-stock', label: 'Kho cửa hàng & quầy', icon: '▤' },
+      { id: 'inventory', label: 'Kiểm kê kho chi nhánh', icon: '≡' },
+      { id: 'counter-inventory-audit', label: 'Kiểm kê kho quầy', icon: '≋' },
     ],
   },
 ]
@@ -412,8 +439,16 @@ export function BottomNav({ active, onNav, scope, managerMode }: {
   scope: Scope
   managerMode: boolean
 }) {
+  const managerBottom: NavItem[] = [
+    { id: 'invoices', label: 'Hóa đơn', icon: '▦' },
+    { id: 'operating-expenses', label: 'Chi phí', icon: '₫' },
+    { id: 'shifts', label: 'Ca làm', icon: '◷' },
+    { id: 'shop-stock', label: 'Kho quầy', icon: '▤' },
+    { id: 'inventory', label: 'Kiểm kê', icon: '≡' },
+    { id: 'counter-inventory-audit', label: 'Kiểm kê quầy', icon: '≋' },
+  ]
   const items = managerMode
-    ? [{ id: 'operating-expenses', label: 'Chi phí', icon: '₫' }]
+    ? managerBottom
     : scope === 'hq' ? hqBottom : branchBottom
   return (
     <nav className="bottom-nav">

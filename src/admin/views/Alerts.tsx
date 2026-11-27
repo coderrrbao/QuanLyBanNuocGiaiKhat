@@ -1,21 +1,30 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  branch,
+  counterInventory,
+  inventory,
+  inventoryTickets,
+  user,
+  workShift,
+} from '../lib/api'
+import type { Store } from '../data/mockData'
 
-function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
-
-export type AlertSeverity = 'critical' | 'warning' | 'info'
-export type AlertCategory = 'fraud' | 'inventory' | 'operation'
-
-export type SystemAlert = {
+type AlertSeverity = 'critical' | 'warning' | 'info'
+type AlertCategory = 'fraud' | 'inventory' | 'operation'
+type SystemAlert = {
   id: string
   title: string
   message: string
   category: AlertCategory
   severity: AlertSeverity
   scopeType: 'warehouse' | 'store'
-  branchId: number | null // null = Kho tổng
+  branchId: number | null
   branchName: string
   timestamp: string
   isResolved: boolean
+  logId?: number
+  disposalTicketId?: number
+  targetView?: string
   details?: {
     cashDiff?: number
     staffName?: string
@@ -24,455 +33,367 @@ export type SystemAlert = {
     unit?: string
     expiryDate?: string
     wasteValue?: number
-    drawerOpenDuration?: string
   }
 }
 
-const initialAlerts: SystemAlert[] = [
-  // 1. Nhóm Gian lận & Két tiền (POS Cash & Fraud)
-  {
-    id: 'ALT-101',
-    title: 'Mở két tiền bất thường (No-Sale Drawer Open)',
-    message: 'Ngăn kéo đựng tiền mở ra lúc 15:42 nhưng không phát sinh đơn hàng tiền mặt trong hơn 4 phút.',
-    category: 'fraud',
-    severity: 'critical',
-    scopeType: 'store',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    timestamp: '15:46',
-    isResolved: false,
-    details: {
-      staffName: 'Lê Hoàng Nam (Thu ngân)',
-      drawerOpenDuration: '4 phút 15 giây',
-    },
-  },
-  {
-    id: 'ALT-102',
-    title: 'Lệch két chốt ca ca sáng vượt hạn mức',
-    message: 'Ca làm việc chốt két bị thiếu hụt tiền mặt so với doanh thu tiền mặt của các đơn đã thanh toán.',
-    category: 'fraud',
-    severity: 'critical',
-    scopeType: 'store',
-    branchId: 3,
-    branchName: 'Cơ sở 2 – P.Nhuận',
-    timestamp: '14:30',
-    isResolved: false,
-    details: {
-      staffName: 'Trần Văn Minh',
-      cashDiff: -50000,
-    },
-  },
-  {
-    id: 'ALT-103',
-    title: 'Hóa đơn bị hủy sau khi in tạm tính',
-    message: 'Đơn hàng đã xuất bill cho khách nhưng thu ngân bấm hủy đơn với lý do "Khách đổi ý".',
-    category: 'fraud',
-    severity: 'warning',
-    scopeType: 'store',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    timestamp: '11:20',
-    isResolved: false,
-    details: {
-      staffName: 'Lê Hoàng Nam',
-      wasteValue: 85000,
-    },
-  },
+const severityLabel: Record<AlertSeverity, string> = {
+  critical: 'NGHIÊM TRỌNG',
+  warning: 'CẢNH BÁO',
+  info: 'THEO DÕI',
+}
 
-  // 2. Nhóm Tồn kho: Chạm đáy (có nút nhập), Cận date (báo bth), Hết hạn (báo hủy)
-  {
-    id: 'ALT-201',
-    title: 'Nguyên liệu chạm đáy an toàn',
-    message: 'Lượng tồn thực tế đã giảm xuống dưới mức tối thiểu cấu hình, cần bổ sung ngay để tránh gián đoạn pha chế.',
-    category: 'inventory',
-    severity: 'warning',
-    scopeType: 'store',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    timestamp: '10:15',
-    isResolved: false,
-    details: {
-      itemName: 'Sữa đặc Ngôi Sao Phương Nam',
-      remainingQty: 3,
-      unit: 'Hộp',
-    },
-  },
-  {
-    id: 'ALT-202',
-    title: 'Hàng sắp hết tại Kho Tổng',
-    message: 'Tồn kho trung tâm chạm ngưỡng dự phòng chuỗi, cần gửi đơn đặt hàng tới Nhà cung cấp.',
-    category: 'inventory',
-    severity: 'warning',
-    scopeType: 'warehouse',
-    branchId: 1,
-    branchName: 'Kho Tổng Trung Tâm',
-    timestamp: '09:00',
-    isResolved: false,
-    details: {
-      itemName: 'Trà Oolong Lộc Phát',
-      remainingQty: 5,
-      unit: 'Kg',
-    },
-  },
-  {
-    id: 'ALT-203',
-    title: 'Lô hàng gần hết hạn sử dụng (Cận date)',
-    message: 'Lô nguyên liệu còn 3 ngày nữa sẽ đến ngày hết hạn. Cần ưu tiên xuất sử dụng trước theo nguyên tắc FIFO.',
-    category: 'inventory',
-    severity: 'info',
-    scopeType: 'store',
-    branchId: 3,
-    branchName: 'Cơ sở 2 – P.Nhuận',
-    timestamp: '08:30',
-    isResolved: false,
-    details: {
-      itemName: 'Syrup Đào Monin',
-      remainingQty: 2,
-      unit: 'Chai',
-      expiryDate: '10/09/2026',
-    },
-  },
-  {
-    id: 'ALT-204',
-    title: 'Lô nguyên liệu ĐÃ HẾT HẠN sử dụng',
-    message: 'Đã quá hạn sử dụng an toàn thực phẩm. Yêu cầu khóa mã vạch xuất bán và thực hiện lập biên bản tiêu hủy.',
-    category: 'inventory',
-    severity: 'critical',
-    scopeType: 'warehouse',
-    branchId: 1,
-    branchName: 'Kho Tổng Trung Tâm',
-    timestamp: '07:45',
-    isResolved: false,
-    details: {
-      itemName: 'Bột Sữa Béo Indo',
-      remainingQty: 4,
-      unit: 'Túi 1kg',
-      expiryDate: '05/09/2026',
-    },
-  },
+function fmt(value: number) {
+  return `${value.toLocaleString('vi-VN')}₫`
+}
 
-  // 3. Nhóm Vận hành ca & Thiệt hại
-  {
-    id: 'ALT-301',
-    title: 'Báo cáo hao hụt / Đổ vỡ giá trị cao chờ duyệt',
-    message: 'Nhân viên bar báo hỏng 1 bình ủ trà sen vàng do sơ suất làm rơi vỡ, thiệt hại vượt định mức ca.',
-    category: 'operation',
-    severity: 'warning',
-    scopeType: 'store',
-    branchId: 2,
-    branchName: 'Cơ sở 1 – Q.1',
-    timestamp: '16:05',
-    isResolved: false,
-    details: {
-      staffName: 'Phạm Minh Tuấn (Barista)',
-      wasteValue: 125000,
-    },
+function formatTime(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('vi-VN')
+}
+
+function createAlert(
+  input: Omit<SystemAlert, 'timestamp' | 'isResolved'> & {
+    timestamp?: string
+    isResolved?: boolean
   },
-]
+): SystemAlert {
+  return {
+    ...input,
+    timestamp: input.timestamp ?? new Date().toISOString(),
+    isResolved: input.isResolved ?? false,
+  }
+}
+
+function isShiftOvertime(shift: Awaited<ReturnType<typeof workShift.findAll>>[number], branches: Store[]) {
+  if (shift.shiftStatus !== 'open') return false
+  const branchRecord = branches.find(item => item.id === shift.branchId)
+  if (!branchRecord?.closeTime) {
+    return Date.now() - new Date(shift.openTime).getTime() > 12 * 60 * 60 * 1000
+  }
+  const openedAt = new Date(shift.openTime)
+  const now = new Date()
+  if (openedAt.toDateString() !== now.toDateString()) return true
+  const [hour, minute] = branchRecord.closeTime.split(':').map(Number)
+  const closeAt = new Date(openedAt)
+  closeAt.setHours(hour, minute, 0, 0)
+  return now > closeAt
+}
 
 export default function Alerts({ onNav }: { onNav?: (view: string) => void }) {
-  const [alertList, setAlertList] = useState<SystemAlert[]>(initialAlerts)
-  const [filterCategory, setFilterCategory] = useState<string>('all')
-  const [filterSeverity, setFilterSeverity] = useState<string>('all')
-  const [filterScope, setFilterScope] = useState<string>('all')
-  const [showResolved, setShowResolved] = useState<boolean>(false)
+  const [alertList, setAlertList] = useState<SystemAlert[]>([])
+  const [filterCategory, setFilterCategory] = useState('all')
+  const [filterSeverity, setFilterSeverity] = useState('all')
+  const [filterScope, setFilterScope] = useState('all')
+  const [showResolved, setShowResolved] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [savingAlertId, setSavingAlertId] = useState<string | null>(null)
+  const [error, setError] = useState('')
 
-  const handleResolve = (id: string) => {
-    setAlertList(prev => prev.map(a => a.id === id ? { ...a, isResolved: true } : a))
+  const loadAlerts = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const branchResult = await branch.findAll({ limit: 1000 })
+      const activeBranches = branchResult.data.filter(item => item.status === 'active')
+      const warehouses = activeBranches.filter(item => item.type === 'warehouse')
+      const stores = activeBranches.filter(item => item.type === 'retail')
+      const [
+        branchStockRows,
+        centralStockRows,
+        counterRows,
+        shifts,
+        disposals,
+        logs,
+      ] = await Promise.all([
+        Promise.all(stores.map(item => inventory.findStock(item.id))).then(rows => rows.flat()),
+        Promise.all(warehouses.map(item => inventory.findStock(item.id))).then(rows => rows.flat()),
+        Promise.all(stores.map(item => counterInventory.findBatches(item.id))).then(rows => rows.flat()),
+        workShift.findAll(),
+        Promise.all(activeBranches.map(item => inventoryTickets.findDisposalTickets(item.id))).then(rows => rows.flat()),
+        user.findAuditLogs(),
+      ])
+
+      const branchById = new Map(activeBranches.map(item => [item.id, item]))
+      const alerts: SystemAlert[] = []
+
+      for (const stock of [...branchStockRows, ...centralStockRows]) {
+        const branchRecord = branchById.get(stock.branchId)
+        const scopeType = branchRecord?.type === 'warehouse' ? 'warehouse' : 'store'
+        const threshold = Number(stock.minThreshold)
+        const remainingQty = Number(stock.remainingQuantity)
+        if (threshold > 0 && remainingQty < threshold) {
+          alerts.push(createAlert({
+            id: `stock-${stock.branchId}-${stock.itemType}-${stock.itemCode}`,
+            title: remainingQty <= 0 ? 'Mặt hàng đã hết tồn kho' : 'Tồn kho dưới ngưỡng tối thiểu',
+            message: `${stock.itemName} đang thấp hơn ngưỡng tồn an toàn đã cấu hình.`,
+            category: 'inventory',
+            severity: remainingQty <= 0 ? 'critical' : 'warning',
+            scopeType,
+            branchId: stock.branchId,
+            branchName: stock.branchName,
+            details: { itemName: stock.itemName, remainingQty, unit: stock.unit },
+            targetView: scopeType === 'warehouse' ? 'import' : 'warehouse-transfer',
+          }))
+        }
+        if (stock.expiringSoonBatchCount > 0 && stock.nearestExpiryDate) {
+          const expiry = stock.nearestExpiryDate.slice(0, 10)
+          const expired = expiry < new Date().toISOString().slice(0, 10)
+          alerts.push(createAlert({
+            id: `expiry-${stock.branchId}-${stock.itemType}-${stock.itemCode}`,
+            title: expired ? 'Lô hàng đã hết hạn' : 'Lô hàng sắp hết hạn',
+            message: `${stock.expiringSoonBatchCount} lô ${stock.itemName} cần được kiểm tra và xử lý.`,
+            category: 'inventory',
+            severity: expired ? 'critical' : 'info',
+            scopeType,
+            branchId: stock.branchId,
+            branchName: stock.branchName,
+            details: { itemName: stock.itemName, remainingQty, unit: stock.unit, expiryDate: expiry },
+            targetView: 'warehouse-disposal',
+          }))
+        }
+      }
+
+      for (const batch of counterRows) {
+        const expired = batch.expiryDate.slice(0, 10) < new Date().toISOString().slice(0, 10)
+        if (batch.status !== 'DEPLETED' && !expired) continue
+        alerts.push(createAlert({
+          id: `counter-${batch.counterId}`,
+          title: expired ? 'Lô quầy đã hết hạn' : 'Lô quầy đã hết tồn',
+          message: `${batch.itemName} cần được kiểm tra tại khu vực quầy.`,
+          category: 'inventory',
+          severity: expired ? 'critical' : 'warning',
+          scopeType: 'store',
+          branchId: batch.branchId,
+          branchName: batch.branchName,
+          timestamp: batch.createdAt,
+          details: {
+            itemName: batch.itemName,
+            remainingQty: Number(batch.remainingQuantity),
+            unit: batch.unit,
+            expiryDate: batch.expiryDate.slice(0, 10),
+          },
+          targetView: 'counter-inventory-audit',
+        }))
+      }
+
+      for (const shift of shifts) {
+        const overtime = isShiftOvertime(shift, activeBranches)
+        if (!overtime && shift.differenceStatus !== 'PENDING') continue
+        alerts.push(createAlert({
+          id: `shift-${shift.shiftId}`,
+          title: shift.differenceStatus === 'PENDING' ? 'Ca làm có chênh lệch két chờ xử lý' : 'Ca làm đã quá giờ',
+          message: `${shift.employeeName ?? 'Nhân viên'} · ${shift.branchName}`,
+          category: 'fraud',
+          severity: shift.differenceStatus === 'PENDING' ? 'critical' : 'warning',
+          scopeType: branchById.get(shift.branchId)?.type === 'warehouse' ? 'warehouse' : 'store',
+          branchId: shift.branchId,
+          branchName: shift.branchName,
+          timestamp: shift.openTime,
+          details: { staffName: shift.employeeName ?? undefined, cashDiff: Number(shift.differenceAmount) },
+          targetView: 'hq-monitor',
+        }))
+      }
+
+      for (const disposal of disposals) {
+        if (disposal.processingStatus !== 'pending') continue
+        alerts.push(createAlert({
+          id: `disposal-${disposal.ticketId}`,
+          title: 'Phiếu hao hụt chờ duyệt',
+          message: `${disposal.reason} · ${disposal.detailCount ?? 0} dòng hàng cần duyệt.`,
+          category: 'operation',
+          severity: 'warning',
+          scopeType: branchById.get(disposal.branchId)?.type === 'warehouse' ? 'warehouse' : 'store',
+          branchId: disposal.branchId,
+          branchName: disposal.branchName,
+          timestamp: disposal.disposalTime,
+          disposalTicketId: disposal.ticketId,
+          details: { wasteValue: Number(disposal.totalAmount) },
+        }))
+      }
+
+      for (const log of logs) {
+        if (log.riskLevel === 'INFO') continue
+        const diffValue = Number(log.metadataJson?.cashDiff ?? log.metadataJson?.differenceAmount)
+        alerts.push(createAlert({
+          id: `log-${log.logId}`,
+          title: log.actionType,
+          message: log.description,
+          category: 'fraud',
+          severity: log.riskLevel === 'DANGER' ? 'critical' : 'warning',
+          scopeType: warehouses.some(item => item.id === log.branchId) ? 'warehouse' : 'store',
+          branchId: log.branchId,
+          branchName: log.branchName ?? 'Toàn hệ thống',
+          timestamp: log.createdAt,
+          isResolved: log.verificationStatus !== 'UNVERIFIED',
+          logId: log.logId,
+          details: {
+            staffName: log.employeeName,
+            ...(Number.isFinite(diffValue) ? { cashDiff: diffValue } : {}),
+          },
+        }))
+      }
+
+      alerts.sort((left, right) => right.timestamp.localeCompare(left.timestamp))
+      setAlertList(alerts)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu cảnh báo.')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const filtered = alertList.filter(a => {
-    if (!showResolved && a.isResolved) return false
-    if (showResolved && !a.isResolved) return false
-    if (filterCategory !== 'all' && a.category !== filterCategory) return false
-    if (filterSeverity !== 'all' && a.severity !== filterSeverity) return false
-    if (filterScope === 'warehouse' && a.scopeType !== 'warehouse') return false
-    if (filterScope === 'store' && a.scopeType !== 'store') return false
-    return true
-  })
+  useEffect(() => {
+    void loadAlerts()
+  }, [])
 
-  const unresolvedCritical = alertList.filter(a => !a.isResolved && a.severity === 'critical').length
-  const unresolvedWarning = alertList.filter(a => !a.isResolved && a.severity === 'warning').length
-  const unresolvedInfo = alertList.filter(a => !a.isResolved && a.severity === 'info').length
+  const filtered = useMemo(() => alertList.filter(alert => {
+    if (showResolved !== alert.isResolved) return false
+    if (filterCategory !== 'all' && alert.category !== filterCategory) return false
+    if (filterSeverity !== 'all' && alert.severity !== filterSeverity) return false
+    if (filterScope === 'warehouse' && alert.scopeType !== 'warehouse') return false
+    if (filterScope === 'store' && alert.scopeType !== 'store') return false
+    return true
+  }), [alertList, filterCategory, filterScope, filterSeverity, showResolved])
+
+  const unresolvedCritical = alertList.filter(alert => !alert.isResolved && alert.severity === 'critical').length
+  const unresolvedWarning = alertList.filter(alert => !alert.isResolved && alert.severity === 'warning').length
+  const unresolvedInfo = alertList.filter(alert => !alert.isResolved && alert.severity === 'info').length
+
+  const handleAction = async (alert: SystemAlert) => {
+    if (alert.logId !== undefined) {
+      setSavingAlertId(alert.id)
+      setError('')
+      try {
+        await user.updateAuditLogStatus(alert.logId, 'VERIFIED')
+        await loadAlerts()
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'Không cập nhật được trạng thái nhật ký.')
+      } finally {
+        setSavingAlertId(null)
+      }
+      return
+    }
+    if (alert.disposalTicketId !== undefined) {
+      setSavingAlertId(alert.id)
+      setError('')
+      try {
+        await inventoryTickets.approveDisposalTicket(alert.disposalTicketId)
+        await loadAlerts()
+      } catch (reason) {
+        setError(reason instanceof Error ? reason.message : 'Không duyệt được phiếu hao hụt.')
+      } finally {
+        setSavingAlertId(null)
+      }
+      return
+    }
+    if (alert.targetView) onNav?.(alert.targetView)
+  }
 
   return (
     <div style={{ padding: '24px 32px', color: '#1f2937', maxWidth: 1200 }}>
-      
-      {/* 1. Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontSize: 24 }}>🚨</span>
-            <h1 style={{ fontSize: 20, fontWeight: 700, color: '#111827', margin: 0 }}>
-              Trung tâm Cảnh báo & Rủi ro Vận hành
-            </h1>
+            <h1 style={{ fontSize: 20, fontWeight: 700, color: '#111827', margin: 0 }}>Trung tâm Cảnh báo & Rủi ro Vận hành</h1>
           </div>
-          <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>
-            Phát hiện gian lận két tiền, giám sát hàng cận date / hết hạn và kiểm soát hao hụt chuỗi
-          </p>
+          <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>Cảnh báo được tổng hợp từ tồn kho, ca làm việc, phiếu hao hụt và nhật ký hệ thống.</p>
         </div>
-
         <div style={{ display: 'flex', gap: 8 }}>
-          <button
-            onClick={() => setShowResolved(prev => !prev)}
-            style={{
-              padding: '7px 14px',
-              fontSize: 12.5,
-              fontWeight: 500,
-              background: showResolved ? '#f3f4f6' : '#fff',
-              color: '#374151',
-              border: '1px solid #d1d5db',
-              borderRadius: 6,
-              cursor: 'pointer',
-            }}
-          >
-            {showResolved ? '← Xem cảnh báo chưa xử lý' : 'Đã xử lý xong'}
+          <button onClick={() => void loadAlerts()} disabled={loading} style={buttonStyle('#fff', '#374151')}>
+            {loading ? 'Đang tải...' : 'Làm mới'}
+          </button>
+          <button onClick={() => setShowResolved(previous => !previous)} style={buttonStyle(showResolved ? '#f3f4f6' : '#fff', '#374151')}>
+            {showResolved ? '← Cảnh báo chưa xử lý' : 'Đã xác minh'}
           </button>
         </div>
       </div>
 
-      {/* 2. Thẻ KPI Đếm số lượng rủi ro */}
+      {error && <div role="alert" style={{ marginBottom: 14, padding: '10px 13px', border: '1px solid #fecaca', borderRadius: 7, background: '#fef2f2', color: '#b91c1c', fontSize: 13 }}>{error}</div>}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 20 }}>
-        <div style={{ background: '#fff5f5', border: '1px solid #fca5a5', borderRadius: 8, padding: '12px 16px' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#dc2626', textTransform: 'uppercase' }}>Nghiêm trọng / Gian lận</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#b91c1c', margin: '4px 0 2px' }}>{unresolvedCritical} vụ việc</div>
-          <div style={{ fontSize: 11.5, color: '#7f1d1d' }}>Mở két bất thường, lệch tiền, hết hạn</div>
-        </div>
-
-        <div style={{ background: '#fffdf0', border: '1px solid #fde68a', borderRadius: 8, padding: '12px 16px' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#d97706', textTransform: 'uppercase' }}>Cần xử lý bổ sung</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#b45309', margin: '4px 0 2px' }}>{unresolvedWarning} cảnh báo</div>
-          <div style={{ fontSize: 11.5, color: '#78350f' }}>Chạm đáy tồn kho, hủy bill, hỏng hàng</div>
-        </div>
-
-        <div style={{ background: '#f0f9ff', border: '1px solid #bae6fd', borderRadius: 8, padding: '12px 16px' }}>
-          <div style={{ fontSize: 11, fontWeight: 700, color: '#0284c7', textTransform: 'uppercase' }}>Theo dõi định kỳ</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#0369a1', margin: '4px 0 2px' }}>{unresolvedInfo} thông báo</div>
-          <div style={{ fontSize: 11.5, color: '#0c4a6e' }}>Lô hàng cận date (ưu tiên xuất trước)</div>
-        </div>
+        <SummaryCard title="Nghiêm trọng" count={unresolvedCritical} color="#b91c1c" />
+        <SummaryCard title="Cảnh báo" count={unresolvedWarning} color="#b45309" />
+        <SummaryCard title="Theo dõi" count={unresolvedInfo} color="#0369a1" />
       </div>
 
-      {/* 3. Thanh Bộ lọc phân loại */}
       <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: '12px 16px', marginBottom: 16, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <label style={{ fontSize: 12.5, color: '#6b7280', fontWeight: 500 }}>Nhóm nghiệp vụ:</label>
-          <select
-            value={filterCategory}
-            onChange={e => setFilterCategory(e.target.value)}
-            style={{ padding: '6px 10px', fontSize: 12.5, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', outline: 'none' }}
-          >
-            <option value="all">Tất cả nhóm</option>
-            <option value="fraud">Quầy POS & Tiền két</option>
-            <option value="inventory">Tồn kho & Hạn dùng</option>
-            <option value="operation">Hao hụt & Vận hành</option>
+        <label style={filterStyle}>Nhóm
+          <select value={filterCategory} onChange={event => setFilterCategory(event.target.value)} style={selectStyle}>
+            <option value="all">Tất cả nhóm</option><option value="fraud">Ca làm & két tiền</option><option value="inventory">Tồn kho & HSD</option><option value="operation">Hao hụt & vận hành</option>
           </select>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <label style={{ fontSize: 12.5, color: '#6b7280', fontWeight: 500 }}>Vị trí phát sinh:</label>
-          <select
-            value={filterScope}
-            onChange={e => setFilterScope(e.target.value)}
-            style={{ padding: '6px 10px', fontSize: 12.5, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', outline: 'none' }}
-          >
-            <option value="all">Toàn bộ (Kho tổng & Các quán)</option>
-            <option value="warehouse">Chỉ Kho Tổng Trung Tâm</option>
-            <option value="store">Chỉ Cửa hàng chi nhánh</option>
+        </label>
+        <label style={filterStyle}>Vị trí
+          <select value={filterScope} onChange={event => setFilterScope(event.target.value)} style={selectStyle}>
+            <option value="all">Toàn hệ thống</option><option value="warehouse">Kho tổng</option><option value="store">Cửa hàng</option>
           </select>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <label style={{ fontSize: 12.5, color: '#6b7280', fontWeight: 500 }}>Mức độ rủi ro:</label>
-          <select
-            value={filterSeverity}
-            onChange={e => setFilterSeverity(e.target.value)}
-            style={{ padding: '6px 10px', fontSize: 12.5, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', outline: 'none' }}
-          >
-            <option value="all">Tất cả mức độ</option>
-            <option value="critical">🔴 Nghiêm trọng</option>
-            <option value="warning">🟡 Cảnh báo</option>
-            <option value="info">🔵 Thông thường</option>
+        </label>
+        <label style={filterStyle}>Mức độ
+          <select value={filterSeverity} onChange={event => setFilterSeverity(event.target.value)} style={selectStyle}>
+            <option value="all">Tất cả</option><option value="critical">Nghiêm trọng</option><option value="warning">Cảnh báo</option><option value="info">Theo dõi</option>
           </select>
-        </div>
-
-        <div style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>
-          Đang hiển thị <strong>{filtered.length}</strong> cảnh báo
-        </div>
+        </label>
+        <span style={{ marginLeft: 'auto', fontSize: 12, color: '#9ca3af' }}>Đang hiển thị <strong>{filtered.length}</strong> cảnh báo</span>
       </div>
 
-      {/* 4. Danh sách Thẻ Cảnh báo chi tiết */}
-      <div style={{ display: 'grid', gap: 12 }}>
-        {filtered.length === 0 ? (
-          <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: 36, textAlign: 'center', color: '#9ca3af' }}>
-            🎉 Không có cảnh báo nào cần xử lý trong mục này.
-          </div>
-        ) : (
-          filtered.map(alert => {
-            const isCrit = alert.severity === 'critical'
-            const isWarn = alert.severity === 'warning'
-            
-            const cardBg = isCrit ? '#fffafb' : isWarn ? '#fffdf7' : '#f8fbff'
-            const borderColor = isCrit ? '#fecaca' : isWarn ? '#fed7aa' : '#bae6fd'
-            const tagBg = isCrit ? '#fee2e2' : isWarn ? '#ffedd5' : '#e0f2fe'
-            const tagColor = isCrit ? '#991b1b' : isWarn ? '#9a3412' : '#075985'
-
+      {loading ? <div style={emptyStyle}>Đang tải cảnh báo từ hệ thống...</div> : filtered.length === 0 ? (
+        <div style={emptyStyle}>Không có cảnh báo phù hợp với bộ lọc.</div>
+      ) : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          {filtered.map(alert => {
+            const critical = alert.severity === 'critical'
+            const warning = alert.severity === 'warning'
+            const accent = critical ? '#b91c1c' : warning ? '#b45309' : '#0369a1'
             return (
-              <div
-                key={alert.id}
-                style={{
-                  background: cardBg,
-                  border: `1.5px solid ${borderColor}`,
-                  borderRadius: 10,
-                  padding: '16px 20px',
-                  display: 'flex',
-                  gap: 16,
-                  alignItems: 'flex-start',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
-                }}
-              >
-                {/* Icon mức độ */}
-                <div style={{
-                  width: 38,
-                  height: 38,
-                  borderRadius: 8,
-                  background: tagBg,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: 18,
-                  flexShrink: 0
-                }}>
-                  {isCrit ? '🚨' : isWarn ? '⚠️' : 'ℹ️'}
+              <article key={alert.id} style={{ background: '#fff', border: `1.5px solid ${critical ? '#fecaca' : warning ? '#fed7aa' : '#bae6fd'}`, borderRadius: 10, padding: '16px 20px', display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+                <div style={{ width: 38, height: 38, borderRadius: 8, background: critical ? '#fee2e2' : warning ? '#ffedd5' : '#e0f2fe', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, flexShrink: 0 }}>
+                  {critical ? '🚨' : warning ? '⚠️' : 'ℹ️'}
                 </div>
-
-                {/* Nội dung chính */}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                    <span style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      padding: '2px 8px',
-                      borderRadius: 4,
-                      background: alert.scopeType === 'warehouse' ? '#eff6ff' : '#fef3c7',
-                      color: alert.scopeType === 'warehouse' ? '#1d4ed8' : '#92400e',
-                      border: alert.scopeType === 'warehouse' ? '1px solid #bfdbfe' : '1px solid #fde68a',
-                    }}>
-                      {alert.scopeType === 'warehouse' ? '📦 ' : '🏬 '}
-                      {alert.branchName}
-                    </span>
-
-                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: tagBg, color: tagColor }}>
-                      {isCrit ? 'NGHIÊM TRỌNG' : isWarn ? 'CẢNH BÁO' : 'THEO DÕI'}
-                    </span>
-
-                    <span style={{ fontSize: 11, color: '#9ca3af', fontFamily: 'monospace' }}>
-                      {alert.id} · {alert.timestamp} hôm nay
-                    </span>
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 4, background: alert.scopeType === 'warehouse' ? '#eff6ff' : '#fef3c7', color: alert.scopeType === 'warehouse' ? '#1d4ed8' : '#92400e' }}>{alert.branchName}</span>
+                    <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 6px', borderRadius: 4, background: critical ? '#fee2e2' : warning ? '#ffedd5' : '#e0f2fe', color: accent }}>{severityLabel[alert.severity]}</span>
+                    <span style={{ fontSize: 11, color: '#9ca3af' }}>{formatTime(alert.timestamp)}</span>
                   </div>
-
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#111827', marginBottom: 3 }}>
-                    {alert.title}
-                  </div>
-                  <div style={{ fontSize: 13, color: '#4b5563', lineHeight: 1.4, marginBottom: 8 }}>
-                    {alert.message}
-                  </div>
-
+                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#111827', marginBottom: 3 }}>{alert.title}</div>
+                  <div style={{ fontSize: 13, color: '#4b5563', lineHeight: 1.4, marginBottom: 8 }}>{alert.message}</div>
                   {alert.details && (
-                    <div style={{
-                      background: '#fff',
-                      border: '1px solid #e5e7eb',
-                      borderRadius: 6,
-                      padding: '8px 12px',
-                      fontSize: 12,
-                      display: 'inline-flex',
-                      gap: 16,
-                      flexWrap: 'wrap',
-                      color: '#374151'
-                    }}>
-                      {alert.details.staffName && (
-                        <div>Nhân sự: <strong>{alert.details.staffName}</strong></div>
-                      )}
-                      {alert.details.drawerOpenDuration && (
-                        <div>Thời gian mở két: <strong style={{ color: '#dc2626' }}>{alert.details.drawerOpenDuration}</strong></div>
-                      )}
-                      {alert.details.cashDiff !== undefined && (
-                        <div>Chênh lệch: <strong style={{ color: '#dc2626' }}>{fmt(alert.details.cashDiff)}</strong></div>
-                      )}
-                      {alert.details.itemName && (
-                        <div>Mặt hàng: <strong>{alert.details.itemName}</strong></div>
-                      )}
-                      {alert.details.remainingQty !== undefined && (
-                        <div>Tồn hiện tại: <strong style={{ color: isCrit ? '#dc2626' : '#d97706' }}>{alert.details.remainingQty} {alert.details.unit}</strong></div>
-                      )}
-                      {alert.details.expiryDate && (
-                        <div>Hạn dùng: <strong style={{ color: isCrit ? '#dc2626' : '#0284c7' }}>{alert.details.expiryDate}</strong></div>
-                      )}
-                      {alert.details.wasteValue && (
-                        <div>Thiệt hại: <strong style={{ color: '#ea580c' }}>{fmt(alert.details.wasteValue)}</strong></div>
-                      )}
+                    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderRadius: 6, padding: '8px 12px', fontSize: 12, display: 'inline-flex', gap: 16, flexWrap: 'wrap', color: '#374151' }}>
+                      {alert.details.staffName && <span>Nhân sự: <strong>{alert.details.staffName}</strong></span>}
+                      {alert.details.cashDiff !== undefined && alert.details.cashDiff !== 0 && <span>Chênh lệch: <strong style={{ color: '#dc2626' }}>{fmt(alert.details.cashDiff)}</strong></span>}
+                      {alert.details.itemName && <span>Mặt hàng: <strong>{alert.details.itemName}</strong></span>}
+                      {alert.details.remainingQty !== undefined && <span>Tồn: <strong>{alert.details.remainingQty} {alert.details.unit}</strong></span>}
+                      {alert.details.expiryDate && <span>Hạn dùng: <strong>{alert.details.expiryDate}</strong></span>}
+                      {alert.details.wasteValue !== undefined && <span>Thiệt hại: <strong>{fmt(alert.details.wasteValue)}</strong></span>}
                     </div>
                   )}
                 </div>
-
-                {/* Các nút hành động xử lý trực tiếp */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flexShrink: 0, alignItems: 'flex-end' }}>
-                  {alert.title.includes('chạm đáy') && (
-                    <button
-                      onClick={() => onNav?.('warehouse-transfer')}
-                      style={{
-                        border: 'none', background: '#00a884', color: '#fff',
-                        padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer'
-                      }}
-                    >
-                      📦 Tạo lệnh chuyển kho
-                    </button>
-                  )}
-
-                  {alert.title.includes('Hàng sắp hết tại Kho Tổng') && (
-                    <button
-                      onClick={() => onNav?.('import')}
-                      style={{
-                        border: 'none', background: '#2563eb', color: '#fff',
-                        padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer'
-                      }}
-                    >
-                      + Nhập hàng NCC
-                    </button>
-                  )}
-
-                  {alert.title.includes('ĐÃ HẾT HẠN') && (
-                    <button
-                      onClick={() => onNav?.('warehouse-disposal')}
-                      style={{
-                        border: 'none', background: '#dc2626', color: '#fff',
-                        padding: '5px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer'
-                      }}
-                    >
-                      ✕ Lập phiếu tiêu hủy
-                    </button>
-                  )}
-
-                  {!alert.isResolved ? (
-                    <button
-                      onClick={() => handleResolve(alert.id)}
-                      style={{
-                        border: '1px solid #d1d5db', background: '#fff', color: '#374151',
-                        padding: '5px 12px', borderRadius: 6, fontSize: 12, cursor: 'pointer'
-                      }}
-                    >
-                      ✓ Đã xử lý xong
-                    </button>
-                  ) : (
-                    <span style={{ fontSize: 12, color: '#10b981', fontWeight: 600 }}>✓ Đã giải quyết</span>
-                  )}
-                </div>
-
-              </div>
+                <button onClick={() => void handleAction(alert)} disabled={savingAlertId === alert.id || (alert.isResolved && alert.logId !== undefined)} style={buttonStyle('#00a884', '#fff')}>
+                  {savingAlertId === alert.id ? 'Đang xử lý...' : alert.logId ? alert.isResolved ? 'Đã xác minh' : 'Xác minh' : alert.disposalTicketId ? 'Duyệt phiếu' : 'Mở màn hình'}
+                </button>
+              </article>
             )
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
 
+const filterStyle = { display: 'grid', gap: 5, fontSize: 12, color: '#6b7280', fontWeight: 500 }
+const selectStyle = { padding: '6px 10px', fontSize: 12.5, border: '1px solid #d1d5db', borderRadius: 6, background: '#fff', outline: 'none' }
+const emptyStyle = { background: '#fff', border: '1px solid #e5e7eb', borderRadius: 8, padding: 36, textAlign: 'center' as const, color: '#9ca3af' }
+
+function buttonStyle(background: string, color: string) {
+  return { padding: '7px 12px', fontSize: 12, fontWeight: 600, background, color, border: '1px solid #d1d5db', borderRadius: 6, cursor: 'pointer' }
+}
+
+function SummaryCard({ title, count, color }: { title: string; count: number; color: string }) {
+  return (
+    <div style={{ background: '#fff', border: '1px solid #e5e7eb', borderLeft: `4px solid ${color}`, borderRadius: 8, padding: '12px 16px' }}>
+      <div style={{ fontSize: 11, fontWeight: 700, color, textTransform: 'uppercase' }}>{title}</div>
+      <div style={{ fontSize: 22, fontWeight: 800, color, margin: '4px 0 2px' }}>{count}</div>
+      <div style={{ fontSize: 11.5, color: '#6b7280' }}>Đang cần theo dõi</div>
     </div>
   )
 }

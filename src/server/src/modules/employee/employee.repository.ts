@@ -11,6 +11,7 @@ const employeeSelect = `
          role_id AS "roleId",
          branch_id AS "branchId",
          full_name AS "fullName",
+         hourly_wage AS "hourlyWage",
          gender,
          dob,
          phone_number AS "phoneNumber",
@@ -58,14 +59,15 @@ export class EmployeeRepository {
       const hashedPin = await hash(input.pinCode, 10);
       const result = await database.query(
         `INSERT INTO employee (
-           employee_code, role_id, branch_id, full_name, gender, dob,
+           employee_code, role_id, branch_id, full_name, hourly_wage, gender, dob,
            phone_number, pin_code, image_url
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING employee_id AS "employeeId",
                    employee_code AS "employeeCode",
                    role_id AS "roleId",
                    branch_id AS "branchId",
                    full_name AS "fullName",
+                   hourly_wage AS "hourlyWage",
                    gender,
                    dob,
                    phone_number AS "phoneNumber",
@@ -77,6 +79,7 @@ export class EmployeeRepository {
           input.roleId,
           input.branchId ?? null,
           input.fullName,
+          input.hourlyWage ?? null,
           input.gender ?? null,
           input.dob ?? null,
           input.phoneNumber,
@@ -126,6 +129,10 @@ export class EmployeeRepository {
       fields.push(`full_name = $${paramIndex++}`);
       values.push(input.fullName);
     }
+    if (input.hourlyWage !== undefined) {
+      fields.push(`hourly_wage = $${paramIndex++}`);
+      values.push(input.hourlyWage);
+    }
     if (input.phoneNumber !== undefined) {
       fields.push(`phone_number = $${paramIndex++}`);
       values.push(input.phoneNumber);
@@ -161,6 +168,7 @@ export class EmployeeRepository {
                   role_id AS "roleId",
                   branch_id AS "branchId",
                   full_name AS "fullName",
+                  hourly_wage AS "hourlyWage",
                   gender,
                   dob,
                   phone_number AS "phoneNumber",

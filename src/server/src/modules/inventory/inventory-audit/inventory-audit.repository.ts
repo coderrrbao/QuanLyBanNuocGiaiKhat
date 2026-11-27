@@ -5,12 +5,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DATABASE } from '../../../database/database.module.js';
-import type { DatabaseClient } from '../../../database/database.types.js';
+import type {
+  TransactionalDatabaseClient,
+} from '../../../database/database.types.js';
 import type { CreateAuditTicketDto } from './dto/create-audit-ticket.dto.js';
 
 @Injectable()
 export class InventoryAuditRepository {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseClient) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: TransactionalDatabaseClient,
+  ) {}
 
   async findTickets(branchId?: number) {
     const result = await this.database.query(
@@ -39,7 +43,7 @@ export class InventoryAuditRepository {
     return result.rows;
   }
 
-  async getTicketById(id: number) {
+  async getTicketById(id: number, branchId?: number) {
     const result = await this.database.query(
       `SELECT ticket.ticket_id AS "ticketId",
               ticket.ticket_code AS "ticketCode",
@@ -77,8 +81,9 @@ export class InventoryAuditRepository {
            ON detail.ticket_id = ticket.ticket_id
          LEFT JOIN inventory_batch batch ON batch.batch_id = detail.batch_id
         WHERE ticket.ticket_id = $1
+          AND ($2::int IS NULL OR ticket.branch_id = $2)
         GROUP BY ticket.ticket_id, branch.branch_name`,
-      [id],
+      [id, branchId ?? null],
     );
     const ticket = result.rows[0];
     if (!ticket) throw new NotFoundException('Inventory audit ticket not found');
@@ -138,7 +143,7 @@ export class InventoryAuditRepository {
            ticket_code, branch_id, shift_id, employee_id, note, processing_status
          )
          SELECT $1, context.branch_id, context.shift_id, context.employee_id,
-                NULLIF($6::text, ''), 'pending'
+                NULLIF($6::text, ''), 'draft'
            FROM eligible_context context
          RETURNING ticket_id, ticket_code, branch_id, audit_time, shift_id,
                    employee_id, confirmed_by_id, note, processing_status,
@@ -204,22 +209,111 @@ export class InventoryAuditRepository {
     return ticket;
   }
 
+  async updateTicket(
+    id: number,
+    input: CreateAuditTicketDto,
+    branchId?: number,
+  ) {
+    await this.database.transaction(async database => {
+      const ticketResult = await database.query(
+        `SELECT branch_id AS "branchId"
+           FROM inventory_audit_ticket
+          WHERE ticket_id = $1
+            AND processing_status = 'draft'
+            AND ($2::int IS NULL OR branch_id = $2)
+          FOR UPDATE`,
+        [id, branchId ?? null],
+      );
+      const ticket = ticketResult.rows[0];
+      if (!ticket) {
+        throw new NotFoundException('Không tìm thấy phiếu kiểm kê nháp.');
+      }
+      if (Number(ticket.branchId) !== input.branchId) {
+        throw new BadRequestException('Không thể đổi chi nhánh của phiếu kiểm kê.');
+      }
+
+      const details = input.details.map(detail => ({
+        batchId: detail.batchId,
+        physicalQuantity: detail.physicalQuantity ?? null,
+      }));
+      const batchIds = details.map(detail => detail.batchId);
+      if (new Set(batchIds).size !== batchIds.length) {
+        throw new BadRequestException('Mỗi lô chỉ được kiểm kê một lần trong một phiếu.');
+      }
+      const lockedBatches = await database.query(
+        `SELECT batch_id AS "batchId",
+                quantity,
+                remaining_quantity AS "remainingQuantity"
+           FROM inventory_batch
+          WHERE branch_id = $1
+            AND batch_id = ANY($2::int[])
+            AND deleted_at IS NULL
+          ORDER BY batch_id
+          FOR UPDATE`,
+        [ticket.branchId, batchIds],
+      );
+      const batchById = new Map(
+        lockedBatches.rows.map(batch => [Number(batch.batchId), batch]),
+      );
+      if (batchById.size !== batchIds.length) {
+        throw new BadRequestException('Một hoặc nhiều lô không còn thuộc chi nhánh này.');
+      }
+      for (const detail of details) {
+        const batch = batchById.get(detail.batchId);
+        if (
+          !batch
+          || (detail.physicalQuantity !== null
+            && detail.physicalQuantity > Number(batch.quantity))
+        ) {
+          throw new BadRequestException('Số lượng thực tế vượt số lượng ban đầu của lô.');
+        }
+      }
+
+      await database.query(
+        `DELETE FROM inventory_audit_detail WHERE ticket_id = $1`,
+        [id],
+      );
+      for (const detail of details) {
+        const batch = batchById.get(detail.batchId);
+        if (!batch) continue;
+        await database.query(
+          `INSERT INTO inventory_audit_detail (
+             ticket_id, batch_id, book_quantity, physical_quantity
+           ) VALUES ($1, $2, $3, $4)`,
+          [id, detail.batchId, batch.remainingQuantity, detail.physicalQuantity],
+        );
+      }
+      await database.query(
+        `UPDATE inventory_audit_ticket
+            SET note = NULLIF($2::text, ''),
+                updated_at = CURRENT_TIMESTAMP
+          WHERE ticket_id = $1
+            AND processing_status = 'draft'`,
+        [id, input.note ?? null],
+      );
+    });
+    return this.getTicketById(id, branchId);
+  }
+
   async confirmTicket(
     id: number,
     employeeId: number | null,
     note?: string | null,
+    branchId?: number,
   ) {
     const result = await this.database.query(
       `WITH target_ticket AS MATERIALIZED (
          SELECT ticket.ticket_id, ticket.branch_id
            FROM inventory_audit_ticket ticket
           WHERE ticket.ticket_id = $1
-            AND ticket.processing_status = 'pending'
+             AND ($4::int IS NULL OR ticket.branch_id = $4)
+            AND ticket.processing_status IN ('pending', 'draft')
           FOR UPDATE
        ),
        locked_details AS MATERIALIZED (
          SELECT detail.detail_id, detail.batch_id, detail.physical_quantity,
-                batch.quantity, batch.expiry_date
+                detail.book_quantity, batch.quantity,
+                batch.remaining_quantity, batch.expiry_date
            FROM target_ticket ticket
            JOIN inventory_audit_detail detail
              ON detail.ticket_id = ticket.ticket_id
@@ -235,6 +329,7 @@ export class InventoryAuditRepository {
                 COUNT(locked.batch_id) AS matched_line_count,
                 COUNT(locked.batch_id) FILTER (
                   WHERE detail.physical_quantity <= locked.quantity
+                    AND detail.book_quantity = locked.remaining_quantity
                 ) AS valid_quantity_count
            FROM target_ticket ticket
            JOIN inventory_audit_detail detail
@@ -291,14 +386,31 @@ export class InventoryAuditRepository {
               ticket.updated_at AS "updatedAt"
          FROM updated_ticket ticket
          JOIN branch ON branch.branch_id = ticket.branch_id`,
-      [id, employeeId, note ?? null],
+      [id, employeeId, note ?? null, branchId ?? null],
     );
     const ticket = result.rows[0];
     if (!ticket) {
       throw new BadRequestException(
-        'Không thể chốt phiếu kiểm kê: phiếu không tồn tại/đã chốt hoặc số lượng thực tế vượt giới hạn của lô.',
+        'Không thể chốt phiếu kiểm kê: phiếu không tồn tại/đã chốt, lô đã thay đổi tồn hoặc số lượng thực tế không hợp lệ.',
       );
     }
     return ticket;
+  }
+
+  async cancelTicket(id: number, branchId?: number) {
+    const result = await this.database.query(
+      `UPDATE inventory_audit_ticket
+          SET processing_status = 'cancelled',
+              updated_at = CURRENT_TIMESTAMP
+        WHERE ticket_id = $1
+          AND processing_status IN ('draft', 'pending')
+          AND ($2::int IS NULL OR branch_id = $2)
+      RETURNING ticket_id AS "ticketId"`,
+      [id, branchId ?? null],
+    );
+    if (!result.rows[0]) {
+      throw new NotFoundException('Không tìm thấy phiếu kiểm kê chưa chốt để hủy.');
+    }
+    return this.getTicketById(id, branchId);
   }
 }

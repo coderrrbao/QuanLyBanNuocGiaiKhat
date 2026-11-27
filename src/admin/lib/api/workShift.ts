@@ -12,10 +12,9 @@ export type WorkShiftRecord = {
   initialBalance: number | string
   actualBalance: number | string
   differenceAmount: number | string
-  differenceStatus: 'NONE' | 'PENDING' | 'deductSalary' | 'storeExpense' | 'refundCustomer'
+  differenceStatus: 'NONE' | 'PENDING' | 'storeExpense' | 'refundCustomer'
   totalCashSales: number | string
   totalBankTurnover: number | string
-  totalWalletTurnover: number | string
   totalExpensePaidFromTill: number | string
   orderCount: number
   revenue: number | string
@@ -39,7 +38,7 @@ export const workShift = {
       body: JSON.stringify({ actualCash, note }),
     })
   },
-  resolveDifference(id: number, differenceStatus: 'NONE' | 'deductSalary' | 'storeExpense' | 'refundCustomer') {
+  resolveDifference(id: number, differenceStatus: 'NONE' | 'storeExpense' | 'refundCustomer') {
     return apiRequest<{ shiftId: number; differenceStatus: string }>(`shift/work/${id}/difference`, {
       method: 'PATCH',
       body: JSON.stringify({ differenceStatus }),

@@ -57,7 +57,7 @@ export type PosInvoice = {
   time: string
   cashier: string
   total: number
-  payment: 'cash' | 'transfer'
+  payment: 'cash'
   status: 'paid' | 'cancelled'
   items: Array<{
     id: number
@@ -213,8 +213,8 @@ export const managerPins = {
 }
 
 export const posLoginUsers = [
-  { id: 1, code: 'EMP-0001', name: 'Minh Anh', phone: '0901234567', pin: '1234', role: 'CASHIER', status: 'active' },
-  { id: 2, code: 'EMP-0002', name: 'Tuấn Khải', phone: '0912345678', pin: '234567', role: 'BARISTA', status: 'active' },
+  { id: 1, code: 'EMP-0001', name: 'Minh Anh', phone: '0901234567', pin: '1234', role: 'STAFF', status: 'active' },
+  { id: 2, code: 'EMP-0002', name: 'Tuấn Khải', phone: '0912345678', pin: '234567', role: 'STAFF', status: 'active' },
 ]
 
 export const membershipTiers = [
@@ -227,6 +227,5 @@ export const membershipTiers = [
 export const roles = [
   { id: 1, code: 'ADMIN', name: 'Quản trị viên' },
   { id: 2, code: 'MANAGER', name: 'Quản lý' },
-  { id: 3, code: 'CASHIER', name: 'Thu ngân' },
-  { id: 4, code: 'BARISTA', name: 'Pha chế' },
+  { id: 3, code: 'STAFF', name: 'Nhân viên POS' },
 ]

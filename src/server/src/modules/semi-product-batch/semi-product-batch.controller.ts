@@ -31,7 +31,7 @@ function staffIdentity(request: Request) {
 }
 
 @Controller('semi-product-batches')
-@Authorize('CASHIER', 'BARISTA')
+@Authorize('STAFF')
 export class SemiProductBatchController {
   constructor(private readonly service: SemiProductBatchService) {}
 

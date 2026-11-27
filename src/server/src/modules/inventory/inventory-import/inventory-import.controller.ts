@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   ParseIntPipe,
   Post,
   Query,
@@ -48,5 +49,24 @@ export class InventoryImportController {
       identity.employeeId,
       identity.employeeName,
     );
+  }
+
+  @Patch('import-tickets/:id')
+  updateImportTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() input: CreateImportTicketDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.inventoryService.updateImportTicket(
+      id,
+      input,
+      identity.employeeId,
+    );
+  }
+
+  @Patch('import-tickets/:id/cancel')
+  cancelImportTicket(@Param('id', ParseIntPipe) id: number) {
+    return this.inventoryService.cancelImportTicket(id);
   }
 }

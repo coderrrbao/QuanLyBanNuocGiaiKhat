@@ -17,7 +17,7 @@ export class InventoryBatchController {
   constructor(private readonly batchService: InventoryBatchService) {}
 
   @Get('stock')
-  @Authorize('ADMIN', 'MANAGER', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'MANAGER', 'STAFF')
   findStock(@Query() query: InventoryStockQueryDto, @Req() request: AuthenticatedRequest) {
     const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
     if (role === 'ADMIN' || role === 'MANAGER') {

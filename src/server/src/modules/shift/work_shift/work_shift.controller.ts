@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -14,6 +15,7 @@ import { getPosIdentity } from '../../../common/pos-identity.js';
 import type { Request } from 'express';
 import { CloseWorkShiftDto } from './dto/close-work-shift.dto.js';
 import { OpenWorkShiftDto } from './dto/open-work-shift.dto.js';
+import { ResolveWorkShiftDifferenceDto } from './dto/resolve-work-shift-difference.dto.js';
 import { WorkShiftQueryDto } from './dto/work-shift-query.dto.js';
 import { ShiftWorkService } from './work_shift.service.js';
 import {
@@ -26,7 +28,7 @@ export class ShiftWorkController {
   constructor(private readonly shiftWorkService: ShiftWorkService) {}
 
   @Get('current-summary')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getCurrentSummary(@Query() query: WorkShiftQueryDto, @Req() request: Request) {
     const identity = getPosIdentity(request);
     return this.shiftWorkService.getCurrentSummary(identity.roleCode === 'ADMIN'
@@ -56,16 +58,19 @@ export class ShiftWorkController {
   }
 
   @Post()
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   open(@Body() input: OpenWorkShiftDto, @Req() request: Request) {
     const identity = getPosIdentity(request);
+    if (identity.roleCode === 'STAFF' && !input.scheduleId) {
+      throw new BadRequestException('Nhân viên chỉ được mở ca theo lịch đã được phân công.');
+    }
     return this.shiftWorkService.open(identity.roleCode === 'ADMIN'
       ? input
       : { ...input, branchId: identity.branchId, employeeId: identity.employeeId });
   }
 
   @Post(':id/close')
-  @Authorize('ADMIN', 'MANAGER', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'MANAGER', 'STAFF')
   close(
     @Param('id', ParseIntPipe) id: number,
     @Body() input: CloseWorkShiftDto,
@@ -92,7 +97,7 @@ export class ShiftWorkController {
   @Authorize('ADMIN', 'MANAGER')
   resolveDifference(
     @Param('id', ParseIntPipe) id: number,
-    @Body() body: { differenceStatus: 'NONE' | 'deductSalary' | 'storeExpense' | 'refundCustomer' },
+    @Body() body: ResolveWorkShiftDifferenceDto,
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);

@@ -6,7 +6,7 @@ import { CreateOrderDto } from './dto/create-order.dto.js';
 import { OrderService } from './order.service.js';
 
 @Controller('order')
-@Authorize('ADMIN', 'CASHIER', 'BARISTA')
+@Authorize('ADMIN', 'STAFF')
 export class OrdersController {
   constructor(private readonly orderService: OrderService) {}
 

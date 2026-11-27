@@ -108,7 +108,7 @@ async function seedMoreData() {
     'BANH-CROISSANT',
     'BANH-TIRAMISU',
   ];
-  const paymentMethods = ['CASH', 'bankTransfer', 'WALLET', 'SPLIT', 'CASH'];
+  const paymentMethods = ['CASH', 'CASH', 'CASH', 'CASH', 'CASH'];
   const generatedInvoiceCodes = [];
   const generatedShiftIds = [];
   const invoiceSeeds = [];
@@ -468,13 +468,6 @@ async function seedMoreData() {
                    AND invoice.processing_status = 'paid'
                    AND invoice.payment_method = 'bankTransfer'
               ), 0),
-              total_wallet_turnover = COALESCE((
-                SELECT SUM(invoice.final_amount)
-                  FROM invoice
-                 WHERE invoice.shift_id = work.shift_id
-                   AND invoice.processing_status = 'paid'
-                   AND invoice.payment_method = 'WALLET'
-              ), 0),
               total_expense_paid_from_till = COALESCE((
                 SELECT SUM(expense.amount)
                   FROM operating_expense expense
@@ -511,11 +504,10 @@ async function seedMoreData() {
 
     await client.query(
       `INSERT INTO shift_attendance_log (
-         branch_id, shift_id, employee_id, action_type, verified_status,
-         confidence_score, liveness_passed, created_at
+         branch_id, shift_id, employee_id, action_type, created_at
        )
        SELECT work.branch_id, work.shift_id, work.employee_id, 'openShift',
-              'SUCCESS', 96.5, TRUE, work.open_time
+              work.open_time
          FROM work_shift work
         WHERE work.shift_id = ANY($1::int[])
           AND NOT EXISTS (

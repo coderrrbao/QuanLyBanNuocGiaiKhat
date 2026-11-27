@@ -90,9 +90,6 @@ export default function Revenue({
   const bankRevenue = paidInvoices
     .filter(item => item.paymentMethod === 'bankTransfer')
     .reduce((sum, item) => sum + Number(item.finalAmount), 0)
-  const walletRevenue = paidInvoices
-    .filter(item => item.paymentMethod === 'WALLET')
-    .reduce((sum, item) => sum + Number(item.finalAmount), 0)
 
   const laborExpenses = expenses.filter(item =>
     /lương|salary|nhân sự|thưởng|phụ cấp/i.test(`${item.title} ${item.expenseCategory}`),
@@ -217,7 +214,6 @@ export default function Revenue({
                 <ReportCard title="Đối soát kênh thanh toán">
                   <ReportLine label="Tiền mặt" value={cashRevenue} />
                   <ReportLine label="Chuyển khoản" value={bankRevenue} />
-                  <ReportLine label="Ví điện tử" value={walletRevenue} />
                   <ReportLine label="Số hóa đơn thành công" value={paidInvoices.length} currency={false} />
                   <ReportLine label="Số hóa đơn hủy" value={cancelledInvoices.length} currency={false} danger={cancelledInvoices.length > 0} />
                 </ReportCard>

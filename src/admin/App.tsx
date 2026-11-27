@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { SidebarDesktop, SidebarDrawer, BottomNav } from './components/Sidebar'
+import { SidebarDesktop, SidebarDrawer, BottomNav, managerViewIds } from './components/Sidebar'
 import type { Scope } from './components/Sidebar'
 import Revenue from './views/Revenue'
 import Shifts from './views/Shifts'
@@ -19,6 +19,7 @@ import Logs from './views/Logs'
 import Import from './views/Import'
 import Recipes from './views/Recipes'
 import Inventory from './views/Inventory'
+import CounterInventoryAudit from './views/CounterInventoryAudit'
 import ShopTransfer from './views/ShopTransfer'
 import Stores from './views/Stores'
 import HQDashboard from './views/HQDashboard'
@@ -39,12 +40,19 @@ export type NavItem = {
   badge?: number
 }
 
+function getInitialView(roleCode: string | undefined, requestedView: string) {
+  if (roleCode === 'MANAGER') {
+    return managerViewIds.has(requestedView) ? requestedView : 'operating-expenses'
+  }
+  return requestedView === 'login' || requestedView === 'landing' ? 'hq-dashboard' : requestedView
+}
+
 const viewLabels: Record<string, string> = {
   'hq-dashboard':       'Tổng quan chuỗi',
-  'hq-monitor':         'Giám sát vận hành realtime',
+  'hq-monitor':         'Giám sát vận hành theo ngưỡng',
   'revenue':            'Báo cáo doanh thu & P&L',
   'operating-expenses': 'Chi phí vận hành',
-  'chain-alerts':       'Giám sát vận hành realtime',
+  'chain-alerts':       'Giám sát vận hành theo ngưỡng',
   'chain-logs':         'Log hệ thống chuỗi',
   'chain-staff':        'Quản trị nhân sự chuỗi',
   'accounts':           'Quản lý tài khoản',
@@ -52,7 +60,7 @@ const viewLabels: Record<string, string> = {
   'store-warehouse':    'Kho cửa hàng & quầy',
   'warehouse-transfer': 'Điều chuyển kho',
   'warehouse-audit':    'Kiểm kê kho tổng',
-  'warehouse-disposal': 'Hủy kho & Trả hàng NCC',
+  'warehouse-disposal': 'Hủy kho & Hao hụt',
   'import':             'Nhập kho từ NCC',
   'menu':               'Sản phẩm, Topping & Bảng giá',
   'recipes':            'Công thức & Định lượng (BOM)',
@@ -64,6 +72,7 @@ const viewLabels: Record<string, string> = {
   'invoices':           'Lịch sử hóa đơn & Hủy đơn',
   'shop-stock':         'Kho cửa hàng & quầy',
   'inventory':          'Kiểm kê kho định kỳ',
+  'counter-inventory-audit': 'Kiểm kê kho quầy',
   'disposal':           'Báo hủy kho & Đổ vỡ',
   'employees':          'Nhân viên',
   'toppings':           'Topping',
@@ -81,7 +90,7 @@ export default function App({ initialView = 'login' }: { initialView?: string })
   const [authenticated, setAuthenticated] = useState(false)
   const [identity, setIdentity] = useState(() => authStore.getIdentity())
   const [authRestored, setAuthRestored] = useState(false)
-  const [view, setView] = useState(initialView === 'login' || initialView === 'landing' ? 'hq-dashboard' : initialView)
+  const [view, setView] = useState(() => getInitialView(identity?.roleCode, initialView))
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [scope, setScope] = useState<Scope>('hq')
   const [branches, setBranches] = useState<Store[]>([])
@@ -93,12 +102,12 @@ export default function App({ initialView = 'login' }: { initialView?: string })
 
   useEffect(() => {
     const token = authStore.getToken()
-    const currentIdentity = authStore.getIdentity()
+    const currentIdentity = token === null ? null : authStore.getIdentity()
+    if (token !== null && currentIdentity === null) clearAdminToken()
     setIdentity(currentIdentity)
-    setAuthenticated(token !== null)
+    setAuthenticated(token !== null && currentIdentity !== null)
     if (currentIdentity?.roleCode === 'MANAGER' && currentIdentity.branchId !== null) {
       setScope(currentIdentity.branchId)
-      setView('operating-expenses')
     }
     setAuthRestored(true)
   }, [])
@@ -132,13 +141,21 @@ export default function App({ initialView = 'login' }: { initialView?: string })
 
   useEffect(() => {
     const currentIdentity = authStore.getIdentity()
-    setView(currentIdentity?.roleCode === 'MANAGER'
-      ? 'operating-expenses'
-      : initialView === 'login' || initialView === 'landing' ? 'hq-dashboard' : initialView)
+    const destination = getInitialView(currentIdentity?.roleCode, initialView)
+    setView(destination)
+    if (
+      currentIdentity?.roleCode === 'MANAGER'
+      && destination !== initialView
+      && typeof window !== 'undefined'
+    ) {
+      window.history.replaceState(null, '', `/${destination}`)
+    }
   }, [initialView])
 
   const navigate = (id: string) => {
-    const destination = id
+    const destination = identity?.roleCode === 'MANAGER' && !managerViewIds.has(id)
+      ? 'operating-expenses'
+      : id
     setView(destination)
     setDrawerOpen(false)
     if (typeof window !== 'undefined') {
@@ -178,6 +195,17 @@ export default function App({ initialView = 'login' }: { initialView?: string })
     )
   }
 
+  if (identity?.roleCode === 'MANAGER' && identity.branchId === null) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', padding: 24, color: '#334155' }}>
+        <div style={{ textAlign: 'center' }}>
+          <p>Tài khoản quản lý chưa được gán chi nhánh.</p>
+          <button type="button" onClick={handleLogout}>Đăng xuất</button>
+        </div>
+      </div>
+    )
+  }
+
   if (!authenticated) {
     return (
       <LoginView
@@ -203,19 +231,48 @@ export default function App({ initialView = 'login' }: { initialView?: string })
   const storeId = typeof scope === 'number' ? scope : (defaultRetailBranch?.id ?? 2)
   const storeName = selectedStore?.name ?? defaultRetailBranch?.name ?? ''
   const managerMode = identity?.roleCode === 'MANAGER'
+  const managerBranchId = identity?.roleCode === 'MANAGER' ? identity.branchId : null
   const topbarSubtitle = managerMode
-    ? '🏬 Chi nhánh được phân quyền'
+    ? `🏬 ${managerBranchId === null
+      ? 'Chưa được gán chi nhánh'
+      : identity?.branchName ?? `Chi nhánh #${managerBranchId}`}`
     : scope === 'hq' ? '🌐 Toàn hệ thống' : `🏬 ${storeName}`
 
   const renderView = () => {
     if (managerMode) {
-      if (view === 'invoices') {
-        return <Invoices
-          branchId={identity?.branchId ?? undefined}
-          storeName={branches.find(store => store.id === identity?.branchId)?.name ?? 'Chi nhánh được phân quyền'}
+      if (managerBranchId === null) {
+        return null
+      }
+      if (view === 'counter-inventory-audit') {
+        return <CounterInventoryAudit
+          branchId={managerBranchId}
+          branchName={branches.find(store => store.id === managerBranchId)?.name ?? `Chi nhánh #${managerBranchId}`}
         />
       }
-      return <OperatingExpenses branchId={identity?.branchId ?? undefined} managerMode currentEmployeeId={identity?.employeeId ?? null} />
+      if (view === 'invoices') {
+        return <Invoices
+          branchId={managerBranchId}
+          storeName={branches.find(store => store.id === managerBranchId)?.name ?? `Chi nhánh #${managerBranchId}`}
+        />
+      }
+      if (view === 'operating-expenses') {
+        return <OperatingExpenses branchId={managerBranchId} managerMode currentEmployeeId={identity?.employeeId ?? null} />
+      }
+      if (view === 'shifts') {
+        return <Shifts storeId={managerBranchId} storeName={`Chi nhánh #${managerBranchId}`} />
+      }
+      if (view === 'shop-stock') {
+        return <ShopTransfer
+          branchId={managerBranchId}
+          branchName={`Chi nhánh #${managerBranchId}`}
+          readOnly
+          onAudit={() => navigate('inventory')}
+        />
+      }
+      if (view === 'inventory') {
+        return <Inventory storeId={managerBranchId} storeName={`Chi nhánh #${managerBranchId}`} />
+      }
+      return <OperatingExpenses branchId={managerBranchId} managerMode currentEmployeeId={identity?.employeeId ?? null} />
     }
     if (view === 'operating-expenses') {
       return <OperatingExpenses branchId={scope === 'hq' ? undefined : storeId} />
@@ -239,6 +296,7 @@ export default function App({ initialView = 'login' }: { initialView?: string })
       storeName={scope === 'hq' ? 'Toàn hệ thống' : storeName}
     />
     if (view === 'disposal')           return <Disposal currentStoreId={storeId} currentStoreName={storeName} isHQMode={scope === 'hq'} />
+    if (view === 'counter-inventory-audit') return <CounterInventoryAudit branchId={storeId} branchName={storeName} />
 
     switch (view) {
       case 'shifts':          return <Shifts storeId={storeId} storeName={storeName} />
@@ -258,7 +316,7 @@ export default function App({ initialView = 'login' }: { initialView?: string })
       case 'employees':       return <Employees />
       case 'menu':            return <Menu storeId={storeId} storeName={storeName} />
       case 'payroll':         return <Payroll />
-      case 'alerts':          return <Alerts />
+      case 'alerts':          return <Alerts onNav={navigate} />
       case 'schedule':        return <Schedule storeId={storeId} />
       case 'suppliers':       return <Suppliers />
       case 'customers':       return <Customers />

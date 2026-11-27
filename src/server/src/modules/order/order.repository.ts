@@ -475,14 +475,9 @@ export class OrderRepository {
       );
     }
 
-    const shiftSalesColumn = input.paymentMethod === 'CASH'
-      ? 'total_cash_sales'
-      : input.paymentMethod === 'bankTransfer'
-        ? 'total_bank_turnover'
-        : 'total_wallet_turnover';
     await database.query(
       `UPDATE work_shift
-          SET ${shiftSalesColumn} = COALESCE(${shiftSalesColumn}, 0) + $1
+          SET total_cash_sales = COALESCE(total_cash_sales, 0) + $1
         WHERE shift_id = $2`,
       [finalAmount, input.shiftId],
     );

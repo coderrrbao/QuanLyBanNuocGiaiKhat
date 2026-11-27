@@ -10,6 +10,7 @@ export interface AdminLoginRecord {
   employeeCode: string | null;
   employeeName: string | null;
   branchId: number | null;
+  branchName: string | null;
   roleName: string;
   roleCode: string;
   passwordHash: string;
@@ -20,9 +21,17 @@ export interface PosLoginRecord {
   employeeCode: string;
   employeeName: string;
   branchId: number;
+  branchCode: string;
   branchName: string;
   roleCode: string;
   pinHash: string;
+}
+
+export interface PosShiftScheduleRecord {
+  scheduleId: number;
+  shiftName: string;
+  startTime: string;
+  endTime: string;
 }
 
 @Injectable()
@@ -38,6 +47,7 @@ export class AuthRepository {
               e.employee_code AS "employeeCode",
               e.full_name AS "employeeName",
               e.branch_id AS "branchId",
+              b.branch_name AS "branchName",
               r.role_name AS "roleName",
               r.role_code AS "roleCode",
               u.password_hash AS "passwordHash"
@@ -49,6 +59,7 @@ export class AuthRepository {
           AND u.is_active = TRUE
           AND u.deleted_at IS NULL
           AND r.deleted_at IS NULL
+          AND UPPER(r.role_code) IN ('ADMIN', 'MANAGER')
           AND (
             UPPER(r.role_code) <> 'MANAGER'
             OR (
@@ -65,12 +76,13 @@ export class AuthRepository {
     return result.rows[0];
   }
 
-  async findPosEmployees(): Promise<PosLoginRecord[]> {
+  async findPosEmployees(branchCode: string): Promise<PosLoginRecord[]> {
     const result = await this.database.query<PosLoginRecord>(
       `SELECT employee.employee_id AS "employeeId",
               employee.employee_code AS "employeeCode",
               employee.full_name AS "employeeName",
               branch.branch_id AS "branchId",
+              branch.branch_code AS "branchCode",
               branch.branch_name AS "branchName",
               role.role_code AS "roleCode",
               employee.pin_code AS "pinHash"
@@ -78,11 +90,31 @@ export class AuthRepository {
          JOIN role ON role.role_id = employee.role_id
          JOIN branch ON branch.branch_id = employee.branch_id
         WHERE employee.deleted_at IS NULL
+          AND UPPER(role.role_code) = 'STAFF'
           AND role.allowed_platform = 'POS'
           AND role.deleted_at IS NULL
           AND branch.is_active = TRUE
           AND branch.deleted_at IS NULL
+          AND UPPER(branch.branch_code) = $1
         ORDER BY employee.employee_id`,
+      [branchCode],
+    );
+    return result.rows;
+  }
+
+  async findAssignedSchedules(employeeId: number, branchId: number): Promise<PosShiftScheduleRecord[]> {
+    const result = await this.database.query<PosShiftScheduleRecord>(
+      `SELECT schedule.schedule_id AS "scheduleId",
+              schedule.shift_name AS "shiftName",
+              TO_CHAR(schedule.start_time, 'HH24:MI') AS "startTime",
+              TO_CHAR(schedule.end_time, 'HH24:MI') AS "endTime"
+         FROM shift_schedule schedule
+        WHERE schedule.employee_id = $1
+          AND schedule.branch_id = $2
+          AND schedule.work_date = CURRENT_DATE
+          AND schedule.schedule_status = 'assigned'
+        ORDER BY schedule.start_time, schedule.schedule_id`,
+      [employeeId, branchId],
     );
     return result.rows;
   }

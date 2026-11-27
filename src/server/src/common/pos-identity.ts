@@ -10,7 +10,7 @@ type PosClaims = JwtPayload & {
 
 export type PosIdentity =
   | { employeeId: number | null; branchId: number | null; roleCode: 'ADMIN' }
-  | { employeeId: number; branchId: number; roleCode: 'CASHIER' | 'BARISTA' };
+  | { employeeId: number; branchId: number; roleCode: 'STAFF' };
 
 export function getPosIdentity(request: Request): PosIdentity {
   const claims = (request as Request & { user?: string | JwtPayload }).user;
@@ -33,7 +33,7 @@ export function getPosIdentity(request: Request): PosIdentity {
   }
 
   if (
-    (roleCode !== 'CASHIER' && roleCode !== 'BARISTA')
+    roleCode !== 'STAFF'
     || typeof posClaims.employeeId !== 'number'
     || !Number.isInteger(posClaims.employeeId)
     || typeof posClaims.branchId !== 'number'

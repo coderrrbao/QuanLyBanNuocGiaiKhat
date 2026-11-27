@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsIn,
   IsInt,
+  IsNumber,
   IsOptional,
   IsString,
   IsUrl,
@@ -82,6 +83,12 @@ export class CreateEmployeeDto {
   branchId?: number | null;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  hourlyWage?: number | null;
+
+  @IsOptional()
   @IsIn(['male', 'female', 'other'])
   gender?: string | null;
 
@@ -126,6 +133,12 @@ export class UpdateEmployeeDto {
   @IsInt()
   @Min(1)
   branchId?: number | null;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  hourlyWage?: number | null;
 
   @IsOptional()
   @IsIn(['male', 'female', 'other'])

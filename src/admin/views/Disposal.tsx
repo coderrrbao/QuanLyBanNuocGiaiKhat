@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { branch as branchApi, inventory as inventoryApi, inventoryTickets, supplier as supplierApi } from '../lib/api'
+import { branch as branchApi, inventory as inventoryApi, inventoryTickets } from '../lib/api'
 import type { Store } from '../data/mockData'
-import type { SupplierRecord } from '../lib/api/supplier'
 import type { InventoryBatchRecord } from '../lib/api/inventory'
 import type { DisposalTicket } from '../lib/api/inventoryTickets'
 
@@ -9,7 +8,6 @@ const reasons = [
   'Hết hạn sử dụng',
   'Hư hỏng / đổ vỡ',
   'Hao hụt / thất thoát',
-  'Trả nhà cung cấp',
   'Lý do khác',
 ]
 
@@ -33,13 +31,11 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
   isHQMode?: boolean
 }) {
   const [branches, setBranches] = useState<Store[]>([])
-  const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
   const [tickets, setTickets] = useState<DisposalTicket[]>([])
   const [batches, setBatches] = useState<InventoryBatchRecord[]>([])
   const [targetBranchId, setTargetBranchId] = useState('')
   const [filterBranch, setFilterBranch] = useState(isHQMode ? 'all' : String(currentStoreId))
   const [reason, setReason] = useState(reasons[0])
-  const [supplierId, setSupplierId] = useState('')
   const [note, setNote] = useState('')
   const [quantities, setQuantities] = useState<Record<number, string>>({})
   const [search, setSearch] = useState('')
@@ -72,9 +68,8 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
       setIsLoading(true)
       setError('')
       try {
-        const [branchResult, supplierRecords, disposalRecords] = await Promise.all([
+        const [branchResult, disposalRecords] = await Promise.all([
           branchApi.findAll({ limit: 1000 }),
-          supplierApi.findAll(),
           inventoryTickets.findDisposalTickets(isHQMode ? undefined : currentStoreId),
         ])
         const branchRecords = branchResult.data.filter(branch => branch.status === 'active')
@@ -84,7 +79,6 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
         if (!defaultBranch) throw new Error('Không tìm thấy chi nhánh đang hoạt động để lập phiếu hủy.')
         if (!active) return
         setBranches(branchRecords)
-        setSuppliers(supplierRecords)
         setTickets(disposalRecords)
         setTargetBranchId(String(defaultBranch.id))
         if (!isHQMode) setFilterBranch(String(defaultBranch.id))
@@ -158,13 +152,11 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
       const ticket = await inventoryTickets.createDisposalTicket({
         branchId,
         reason: reason.trim(),
-        ...(supplierId && reason === 'Trả nhà cung cấp' ? { supplierId: Number(supplierId) } : {}),
         note: note.trim(),
         details: selectedDetails,
       })
       setShowCreateForm(false)
       setNote('')
-      setSupplierId('')
       setQuantities({})
       await Promise.all([reloadTickets(), reloadBatches()])
       window.alert(`Đã tạo phiếu hủy ${ticket.ticketCode}.`)
@@ -210,14 +202,33 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
     }
   }
 
-  const lossValue = filteredTickets.reduce((sum, ticket) => sum + toNumber(ticket.totalAmount), 0)
-  const totalItems = filteredTickets.reduce((sum, ticket) => sum + (ticket.detailCount ?? 0), 0)
+  const approveTicket = async (ticket: DisposalTicket) => {
+    if (!window.confirm(`Duyệt phiếu ${ticket.ticketCode} và trừ tồn kho?`)) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const approved = await inventoryTickets.approveDisposalTicket(ticket.ticketId)
+      setTicketDetails(previous => ({ ...previous, [ticket.ticketId]: approved }))
+      await Promise.all([
+        reloadTickets(),
+        ticket.inventoryScope === 'BRANCH' ? reloadBatches() : Promise.resolve(),
+      ])
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không duyệt được phiếu hao hụt.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const completedTickets = filteredTickets.filter(ticket => ticket.processingStatus === 'completed')
+  const lossValue = completedTickets.reduce((sum, ticket) => sum + toNumber(ticket.totalAmount), 0)
+  const totalItems = completedTickets.reduce((sum, ticket) => sum + (ticket.detailCount ?? 0), 0)
 
   return (
     <div style={{ padding: '22px 28px', width: '100%', boxSizing: 'border-box', overflowY: 'auto', color: '#1f2937' }}>
       <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap', marginBottom: 17 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 22, color: '#0f172a' }}>{isHQMode ? 'Hủy kho & hàng trả nhà cung cấp' : 'Báo hủy kho & đổ vỡ'}</h1>
+          <h1 style={{ margin: 0, fontSize: 22, color: '#0f172a' }}>{isHQMode ? 'Hủy kho & hao hụt' : 'Báo hủy kho & đổ vỡ'}</h1>
           <p style={{ margin: '5px 0 0', color: '#64748b', fontSize: 13 }}>{isHQMode ? 'Ghi nhận lô hư hỏng, hết hạn và điều chỉnh tồn theo phiếu hủy.' : `Ghi nhận hàng hủy tại ${currentStoreName || 'chi nhánh'}.`}</p>
         </div>
         <button onClick={() => { setError(''); setShowCreateForm(value => !value) }} disabled={isLoading || batches.length === 0} style={buttonStyle('#dc2626', isLoading || batches.length === 0)}>
@@ -243,14 +254,6 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
                 {reasons.map(option => <option key={option} value={option}>{option}</option>)}
               </select>
             </label>
-            {reason === 'Trả nhà cung cấp' && (
-              <label style={labelStyle}>Nhà cung cấp
-                <select value={supplierId} onChange={event => setSupplierId(event.target.value)} style={inputStyle}>
-                  <option value="">Không chọn</option>
-                  {suppliers.map(supplier => <option key={supplier.supplierId} value={supplier.supplierId}>{supplier.supplierCode} · {supplier.supplierName}</option>)}
-                </select>
-              </label>
-            )}
             <label style={labelStyle}>Ghi chú
               <input value={note} onChange={event => setNote(event.target.value)} style={inputStyle} placeholder="Thông tin bổ sung" />
             </label>
@@ -304,6 +307,16 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
                   <span><strong>{ticket.ticketCode}</strong><span style={{ marginLeft: 9, color: '#64748b', fontWeight: 400 }}>{ticket.branchName} · {formatDateTime(ticket.disposalTime)}</span></span>
                   <span style={{ display: 'flex', gap: 12, color: '#475569' }}><span>{ticket.reason}</span><strong>{formatCurrency(ticket.totalAmount)}</strong></span>
                 </button>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 14px 10px' }}>
+                  <span style={{ color: ticket.processingStatus === 'pending' ? '#b45309' : ticket.processingStatus === 'completed' ? '#047857' : '#64748b', fontSize: 11, fontWeight: 700 }}>
+                    {ticket.processingStatus === 'pending' ? 'Chờ duyệt' : ticket.processingStatus === 'completed' ? 'Đã duyệt' : ticket.processingStatus}
+                  </span>
+                  {ticket.processingStatus === 'pending' && (
+                    <button onClick={() => void approveTicket(ticket)} disabled={isSaving} style={buttonStyle('#059669', isSaving)}>
+                      Duyệt & trừ tồn
+                    </button>
+                  )}
+                </div>
                 {expandedTicketId === ticket.ticketId && (
                   <div style={{ padding: '0 14px 13px', borderTop: '1px solid #f1f5f9' }}>
                     {loadingTicketId === ticket.ticketId ? <div style={{ paddingTop: 12, color: '#64748b' }}>Đang tải chi tiết...</div> : (

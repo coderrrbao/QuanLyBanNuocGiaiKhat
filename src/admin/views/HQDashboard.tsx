@@ -148,10 +148,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
     const bankAmount = paidInvoices
       .filter(item => item.paymentMethod === 'bankTransfer')
       .reduce((sum, item) => sum + Number(item.finalAmount), 0)
-    const eWalletAmount = paidInvoices
-      .filter(item => item.paymentMethod === 'WALLET')
-      .reduce((sum, item) => sum + Number(item.finalAmount), 0)
-    const classifiedPaymentTotal = cashAmount + bankAmount + eWalletAmount
+    const classifiedPaymentTotal = cashAmount + bankAmount
     const openShifts = shiftRows.filter(item => item.shiftStatus === 'open')
     const cashInTill = openShifts.reduce((sum, item) => sum + Number(item.expectedCash), 0)
     const lowStock = stockRows.filter(item => Number(item.remainingQuantity) < Number(item.minThreshold)).length
@@ -162,7 +159,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
     const totalCosts = purchaseTotal + laborCost + opexCost
     return {
       totalRev, totalOrders, laborCost, opexCost, purchaseTotal, totalCosts,
-      cashAmount, bankAmount, eWalletAmount, classifiedPaymentTotal, cashInTill, openShifts,
+      cashAmount, bankAmount, classifiedPaymentTotal, cashInTill, openShifts,
       lowStock, expiringStock, pendingDifferences, alerts,
     }
   }, [paidInvoices, expenseRows, shiftRows, stockRows, purchaseTotal])
@@ -188,7 +185,6 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
   const centralLowStockCount = centralStock.filter(item => Number(item.remainingQuantity) < Number(item.minThreshold)).length
   const cashPercent = metrics.classifiedPaymentTotal > 0 ? Math.round(metrics.cashAmount / metrics.classifiedPaymentTotal * 100) : 0
   const bankPercent = metrics.classifiedPaymentTotal > 0 ? Math.round(metrics.bankAmount / metrics.classifiedPaymentTotal * 100) : 0
-  const walletPercent = metrics.totalRev > 0 ? Math.max(0, 100 - cashPercent - bankPercent) : 0
   const topProductMaxSold = Math.max(1, ...topProductRows.map(item => item.sold))
 
   return (
@@ -201,7 +197,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
             <span style={{ fontSize: 22 }}>📊</span>
             <h1 style={{ fontSize: 19, fontWeight: 700, color: '#111827', margin: 0 }}>Trung Tâm Điều Hành Toàn Chuỗi</h1>
             <span style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '1px 8px', borderRadius: 9999, fontSize: 11, fontWeight: 600 }}>
-              🌐 HQ Realtime
+              🌐 Theo dõi theo ngưỡng
             </span>
           </div>
           <p style={{ fontSize: 12, color: '#6b7280', margin: '2px 0 0' }}>
@@ -495,22 +491,13 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
                   <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#6366f1' }} /> Chuyển khoản QR:
+                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#6366f1' }} /> Chuyển khoản (lịch sử):
                   </span>
                   <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{fmtM(metrics.bankAmount)}</strong>
                 </div>
                 <div style={{ fontSize: 10.5, color: '#94a3b8', paddingLeft: 12 }}>{bankPercent}% doanh thu</div>
               </div>
 
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                  <span style={{ color: '#475569', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <span style={{ width: 7, height: 7, borderRadius: '50%', background: '#f59e0b' }} /> Ví điện tử / App:
-                  </span>
-                  <strong style={{ color: '#0f172a', fontFamily: 'monospace' }}>{fmtM(metrics.eWalletAmount)}</strong>
-                </div>
-                <div style={{ fontSize: 10.5, color: '#94a3b8', paddingLeft: 12 }}>{walletPercent}% doanh thu</div>
-              </div>
             </div>
           </div>
 

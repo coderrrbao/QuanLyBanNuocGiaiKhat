@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   ParseIntPipe,
   Post,
   Query,
@@ -24,12 +25,11 @@ export class InventoryDisposalController {
   constructor(private readonly disposalService: InventoryDisposalService) {}
 
   @Get()
-  @Authorize('ADMIN', 'MANAGER', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findTickets(@Query('branchId') branchId: string | undefined, @Req() request: AuthenticatedRequest) {
     const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
-    if (role === 'ADMIN' || role === 'MANAGER') {
+    if (role === 'ADMIN') {
       const identity = getAdminIdentity(request);
-      if (identity.roleCode === 'MANAGER') return this.disposalService.findTickets(identity.branchId ?? undefined);
       if (branchId === undefined) return this.disposalService.findTickets();
       const parsedBranchId = Number(branchId);
       if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
@@ -50,7 +50,7 @@ export class InventoryDisposalController {
   }
 
   @Get(':id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getTicket(@Param('id', ParseIntPipe) id: number, @Req() request: Request) {
     const identity = getPosIdentity(request);
     return this.disposalService.getTicketById(
@@ -60,8 +60,22 @@ export class InventoryDisposalController {
   }
 
   @Post()
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   createTicket(@Body() input: CreateDisposalTicketDto, @Req() request: Request) {
     return this.disposalService.createTicket(input, getPosIdentity(request));
+  }
+
+  @Patch(':id/approve')
+  @Authorize('ADMIN', 'MANAGER')
+  approveTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.disposalService.approveTicket(
+      id,
+      identity.employeeId,
+      identity.roleCode === 'MANAGER' ? identity.branchId ?? undefined : undefined,
+    );
   }
 }

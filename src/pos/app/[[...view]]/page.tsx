@@ -14,6 +14,7 @@ export default async function PosPage({
     | 'cancellation'
     | 'revenue'
     | 'invoice'
+    | 'recipes'
     | undefined
 
   return <App initialView={initialView ?? 'login'} />

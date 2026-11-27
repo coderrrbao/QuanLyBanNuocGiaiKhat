@@ -16,6 +16,24 @@ export class InventoryTransferService {
   }
 
   createTicket(input: CreateTransferTicketDto, employeeId: number | null) {
+    this.validateTicketInput(input);
+    return this.repository.createTicket(
+      input,
+      `TF-${randomUUID()}`,
+      employeeId,
+    );
+  }
+
+  updateTicket(id: number, input: CreateTransferTicketDto) {
+    this.validateTicketInput(input);
+    return this.repository.updateTicket(id, input);
+  }
+
+  cancelTicket(id: number) {
+    return this.repository.cancelTicket(id);
+  }
+
+  private validateTicketInput(input: CreateTransferTicketDto) {
     if (input.fromBranchId === input.toBranchId) {
       throw new BadRequestException('Source and destination branches must differ.');
     }
@@ -25,11 +43,6 @@ export class InventoryTransferService {
         'Each inventory batch can appear only once in a transfer ticket.',
       );
     }
-    return this.repository.createTicket(
-      input,
-      `TF-${randomUUID()}`,
-      employeeId,
-    );
   }
 
   dispatchTicket(id: number) {

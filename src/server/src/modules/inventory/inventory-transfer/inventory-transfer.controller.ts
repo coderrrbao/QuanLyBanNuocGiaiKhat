@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   ParseIntPipe,
   Post,
   Query,
@@ -44,6 +45,19 @@ export class InventoryTransferController {
   ) {
     const { employeeId } = getAdminIdentity(request);
     return this.transferService.createTicket(input, employeeId);
+  }
+
+  @Patch(':id')
+  updateTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() input: CreateTransferTicketDto,
+  ) {
+    return this.transferService.updateTicket(id, input);
+  }
+
+  @Patch(':id/cancel')
+  cancelTicket(@Param('id', ParseIntPipe) id: number) {
+    return this.transferService.cancelTicket(id);
   }
 
   @Post(':id/dispatch')

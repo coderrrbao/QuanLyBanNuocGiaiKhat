@@ -7,6 +7,7 @@ import type { SupplierRecord } from '../lib/api/supplier'
 import type { ImportBatchInput, ImportTicket } from '../lib/api/inventoryTickets'
 
 type ImportFormRow = {
+  batchId?: number
   itemType: 'INGREDIENT' | 'PRODUCT'
   itemId: string
   quantity: string
@@ -60,6 +61,7 @@ export default function Import() {
   const [filterBranch, setFilterBranch] = useState('all')
   const [search, setSearch] = useState('')
   const [expandedTicketId, setExpandedTicketId] = useState<number | null>(null)
+  const [editingTicket, setEditingTicket] = useState<ImportTicket | null>(null)
   const [ticketDetails, setTicketDetails] = useState<Record<number, ImportTicket>>({})
   const [loadingTicketId, setLoadingTicketId] = useState<number | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -113,10 +115,12 @@ export default function Import() {
       if (rowIndex !== index) return row
       const updated = { ...row, ...patch }
       if (patch.itemType) {
+        updated.batchId = undefined
         updated.itemId = ''
         updated.unitCost = ''
       }
       if (patch.itemId !== undefined) {
+        if (Number(patch.itemId) !== Number(row.itemId)) updated.batchId = undefined
         const itemId = Number(patch.itemId)
         if (updated.itemType === 'INGREDIENT') {
           const item = ingredients.find(ingredient => ingredient.ingredientId === itemId)
@@ -160,6 +164,7 @@ export default function Import() {
         return
       }
       preparedRows.push({
+        ...(row.batchId ? { batchId: row.batchId } : {}),
         itemType: row.itemType,
         ...(ingredient ? { ingredientId: ingredient.ingredientId } : {}),
         ...(product ? { productId: product.productId } : {}),
@@ -178,22 +183,77 @@ export default function Import() {
     setIsSaving(true)
     setError('')
     try {
-      const ticket = await inventoryTickets.createImportTicket({
+      const input = {
         branchId: Number(branchId),
         ...(supplierId ? { supplierId: Number(supplierId) } : {}),
         note: note.trim(),
         batches: preparedRows,
-      })
+      }
+      const ticket = editingTicket
+        ? await inventoryTickets.updateImportTicket(editingTicket.ticketId, input)
+        : await inventoryTickets.createImportTicket(input)
+      setEditingTicket(null)
       setRows([newRow()])
       setNote('')
       setSupplierId('')
       await reloadTickets()
-      window.alert(`Đã tạo phiếu nhập ${ticket.ticketCode}.`)
+      window.alert(editingTicket ? `Đã cập nhật phiếu nhập ${ticket.ticketCode}.` : `Đã tạo phiếu nhập ${ticket.ticketCode}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu nhập kho.')
     } finally {
       setIsSaving(false)
     }
+  }
+
+  const editTicket = async (ticket: ImportTicket) => {
+    setIsSaving(true)
+    setError('')
+    try {
+      const detail = await inventoryTickets.getImportTicket(ticket.ticketId)
+      if (!detail.batches?.length) throw new Error('Phiếu nhập không có lô hàng để chỉnh sửa.')
+      setEditingTicket(detail)
+      setBranchId(String(detail.branchId))
+      setSupplierId(detail.supplierId ? String(detail.supplierId) : '')
+      setNote(detail.note ?? '')
+      setRows(detail.batches.map(batch => ({
+        batchId: batch.batchId,
+        itemType: batch.itemType,
+        itemId: String(batch.itemType === 'INGREDIENT' ? batch.ingredientId : batch.productId),
+        quantity: String(batch.quantity),
+        unitCost: String(batch.unitCost),
+        importDate: batch.importDate?.slice(0, 10) ?? todayDate(),
+        manufacturedDate: batch.manufacturedDate?.slice(0, 10) ?? '',
+        expiryDate: batch.expiryDate.slice(0, 10),
+      })))
+      setTicketDetails(previous => ({ ...previous, [ticket.ticketId]: detail }))
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không tải được phiếu để chỉnh sửa.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const cancelTicket = async (ticket: ImportTicket) => {
+    if (!window.confirm(`Hủy phiếu nhập ${ticket.ticketCode}? Chỉ thực hiện được khi các lô chưa bị sử dụng.`)) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const cancelled = await inventoryTickets.cancelImportTicket(ticket.ticketId)
+      setTicketDetails(previous => ({ ...previous, [ticket.ticketId]: cancelled }))
+      await reloadTickets()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không hủy được phiếu nhập.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const cancelEdit = () => {
+    setEditingTicket(null)
+    setRows([newRow()])
+    setSupplierId('')
+    setNote('')
   }
 
   const toggleTicket = async (ticket: ImportTicket) => {
@@ -225,10 +285,10 @@ export default function Import() {
       {error && <ErrorBanner message={error} onClose={() => setError('')} />}
 
       <section style={{ marginBottom: 20, padding: 18, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 9 }}>
-        <h2 style={{ margin: '0 0 14px', fontSize: 16 }}>Thông tin phiếu nhập</h2>
+        <h2 style={{ margin: '0 0 14px', fontSize: 16 }}>{editingTicket ? `Chỉnh sửa ${editingTicket.ticketCode}` : 'Thông tin phiếu nhập'}</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 14 }}>
           <label style={labelStyle}>Chi nhánh nhập *
-            <select value={branchId} onChange={event => setBranchId(event.target.value)} style={inputStyle}>
+            <select value={branchId} onChange={event => setBranchId(event.target.value)} disabled={Boolean(editingTicket)} style={inputStyle}>
               {activeBranches.map(branch => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
             </select>
           </label>
@@ -281,7 +341,8 @@ export default function Import() {
           <button onClick={() => setRows(previous => [...previous, newRow()])} style={secondaryButton}>+ Thêm lô hàng</button>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <strong style={{ color: '#334155' }}>Tổng tiền: {formatCurrency(totalAmount)}</strong>
-            <button onClick={() => void createTicket()} disabled={isLoading || isSaving} style={primaryButton}>{isSaving ? 'Đang lưu...' : 'Tạo phiếu nhập'}</button>
+            {editingTicket && <button onClick={cancelEdit} disabled={isSaving} style={secondaryButton}>Bỏ chỉnh sửa</button>}
+            <button onClick={() => void createTicket()} disabled={isLoading || isSaving} style={primaryButton}>{isSaving ? 'Đang lưu...' : editingTicket ? 'Lưu thay đổi' : 'Tạo phiếu nhập'}</button>
           </div>
         </div>
       </section>
@@ -307,6 +368,12 @@ export default function Import() {
                     <span><strong>{ticket.ticketCode}</strong><span style={{ marginLeft: 9, color: '#64748b', fontWeight: 400 }}>{ticket.branchName} · {formatDateTime(ticket.importTime)}</span></span>
                     <span style={{ display: 'flex', gap: 12, color: '#475569' }}><span>{ticket.supplierName}</span><strong>{formatCurrency(ticket.totalAmount)}</strong></span>
                   </button>
+                  {ticket.processingStatus === 'completed' && (
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '0 14px 10px' }}>
+                      <button onClick={() => void editTicket(ticket)} disabled={isSaving} style={secondaryButton}>Chỉnh sửa</button>
+                      <button onClick={() => void cancelTicket(ticket)} disabled={isSaving} style={{ ...secondaryButton, borderColor: '#fecaca', color: '#b91c1c' }}>Hủy phiếu</button>
+                    </div>
+                  )}
                   {expandedTicketId === ticket.ticketId && (
                     <div style={{ padding: '0 14px 13px', borderTop: '1px solid #f1f5f9' }}>
                       {loadingTicketId === ticket.ticketId ? <div style={{ paddingTop: 12, color: '#64748b' }}>Đang tải chi tiết...</div> : (

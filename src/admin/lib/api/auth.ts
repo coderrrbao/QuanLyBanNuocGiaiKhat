@@ -9,6 +9,7 @@ export type AdminLoginResponse = {
     employeeId: number | null
     employeeCode: string | null
     branchId: number | null
+    branchName: string | null
     roleCode: string
   }
 }

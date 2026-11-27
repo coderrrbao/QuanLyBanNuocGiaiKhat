@@ -44,13 +44,13 @@ export class ProductResourcesController {
   constructor(private readonly service: ProductResourcesService) {}
 
   @Get('allowed-toppings')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findAllowedToppings() {
     return this.service.findAllowedToppings();
   }
 
   @Get('allowed-toppings/:id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getAllowedTopping(@Param('id') id: string) {
     const key = parseAllowedToppingId(id);
     return this.service.getAllowedTopping(key.productId, key.toppingId);
@@ -80,13 +80,13 @@ export class ProductResourcesController {
   }
 
   @Get('semi-products')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findSemiProducts() {
     return this.service.findSemiProducts();
   }
 
   @Get('semi-products/:id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getSemiProduct(@Param('id', ParseIntPipe) id: number) {
     return this.service.getSemiProductById(id);
   }
@@ -113,13 +113,13 @@ export class ProductResourcesController {
   }
 
   @Get('recipes')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findRecipes() {
     return this.service.findRecipes();
   }
 
   @Get('recipes/:id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getRecipe(@Param('id', ParseIntPipe) id: number) {
     return this.service.getRecipeById(id);
   }
@@ -146,13 +146,13 @@ export class ProductResourcesController {
   }
 
   @Get('recipe-details')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findRecipeDetails() {
     return this.service.findRecipeDetails();
   }
 
   @Get('recipe-details/:id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getRecipeDetail(@Param('id', ParseIntPipe) id: number) {
     return this.service.getRecipeDetailById(id);
   }
@@ -179,13 +179,13 @@ export class ProductResourcesController {
   }
 
   @Get('sizes')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findProductSizes() {
     return this.service.findProductSizes();
   }
 
   @Get('sizes/:id')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   getProductSize(@Param('id', ParseIntPipe) id: number) {
     return this.service.getProductSizeById(id);
   }

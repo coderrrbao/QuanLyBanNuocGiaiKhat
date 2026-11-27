@@ -3,9 +3,18 @@ export type PosEmployeeSession = {
   employeeCode: string
   employeeName: string
   branchId: number
+  branchCode: string
   branchName: string
   roleCode: string
   platform: 'POS'
+  schedules: PosScheduleSession[]
+}
+
+export type PosScheduleSession = {
+  scheduleId: number
+  shiftName: string
+  startTime: string
+  endTime: string
 }
 
 export type PosShiftSession = {

@@ -39,7 +39,7 @@ export default function ChainMonitor({
   const [error, setError] = useState('')
   const [selectedShift, setSelectedShift] = useState<WorkShiftRecord | null>(null)
   const [actualCash, setActualCash] = useState('')
-  const [differenceStatus, setDifferenceStatus] = useState<'deductSalary' | 'storeExpense' | 'refundCustomer'>('deductSalary')
+  const [differenceStatus, setDifferenceStatus] = useState<'storeExpense' | 'refundCustomer'>('storeExpense')
 
   const identity = authStore.getIdentity()
   const effectiveBranchId = managerMode ? branchId : (branchFilter === 'ALL' ? undefined : Number(branchFilter))
@@ -151,7 +151,7 @@ export default function ChainMonitor({
     <div style={{ padding: 24, maxWidth: 1200, width: '100%', boxSizing: 'border-box', color: '#1f2937' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
         <div>
-          <h1 style={{ fontSize: 20, margin: 0 }}>Giám sát vận hành realtime</h1>
+          <h1 style={{ fontSize: 20, margin: 0 }}>Giám sát vận hành theo ngưỡng</h1>
           <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 12.5 }}>
             {managerMode ? 'Phạm vi: chi nhánh được phân quyền' : effectiveBranchId ? `Chi nhánh ID ${effectiveBranchId}` : 'Toàn hệ thống'}
           </p>
@@ -344,7 +344,6 @@ export default function ChainMonitor({
             {selectedShift.shiftStatus !== 'open' && (
               <label style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>Phương án xử lý
                 <select value={differenceStatus} onChange={event => setDifferenceStatus(event.target.value as typeof differenceStatus)} style={{ width: '100%', marginTop: 6 }}>
-                  <option value="deductSalary">Trừ lương nhân viên</option>
                   <option value="storeExpense">Hạch toán chi phí quán</option>
                   <option value="refundCustomer">Hoàn trả khách hàng</option>
                 </select>

@@ -9,14 +9,18 @@ import {
   Post,
   Put,
   Query,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { CodeParamsDto } from '../../common/dto/code-params.dto.js';
 import { VoucherParamsDto } from '../../common/dto/voucher-params.dto.js';
+import { getPosIdentity } from '../../common/pos-identity.js';
 import { CreatePromotionDto, UpdatePromotionDto } from './promotion.dto.js';
 import { PromotionService } from './promotion.service.js';
 
 @Controller('promotion')
+@Authorize('ADMIN')
 export class PromotionsController {
   constructor(private readonly promotionService: PromotionService) {}
 
@@ -37,7 +41,16 @@ export class PromotionsController {
   }
 
   @Get('voucher/:voucherCode')
-  verifyVoucher(@Param() params: VoucherParamsDto, @Query('branchId') branchId?: string) {
+  @Authorize('ADMIN', 'STAFF')
+  verifyVoucher(
+    @Param() params: VoucherParamsDto,
+    @Query('branchId') branchId: string | undefined,
+    @Req() request: Request,
+  ) {
+    const identity = getPosIdentity(request);
+    if (identity.roleCode !== 'ADMIN') {
+      return this.promotionService.verifyVoucher(params.voucherCode, identity.branchId);
+    }
     if (branchId === undefined) return this.promotionService.verifyVoucher(params.voucherCode);
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {

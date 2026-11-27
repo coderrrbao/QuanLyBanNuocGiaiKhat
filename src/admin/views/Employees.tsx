@@ -14,6 +14,7 @@ type EmployeeForm = {
   dob: string
   pinCode: string
   imageUrl: string
+  hourlyWage: string
 }
 
 type EmployeeModal = {
@@ -31,6 +32,7 @@ const emptyForm = (): EmployeeForm => ({
   dob: '',
   pinCode: '',
   imageUrl: '',
+  hourlyWage: '',
 })
 
 const inputStyle = {
@@ -56,6 +58,7 @@ function toForm(employee: EmployeeRecord): EmployeeForm {
     dob: employee.dob?.slice(0, 10) ?? '',
     pinCode: '',
     imageUrl: employee.imageUrl ?? '',
+    hourlyWage: employee.hourlyWage === null ? '' : String(employee.hourlyWage),
   }
 }
 
@@ -151,6 +154,7 @@ export default function Employees() {
         branchId: form.branchId ? Number(form.branchId) : null,
         gender: form.gender,
         dob: form.dob || null,
+        hourlyWage: form.hourlyWage === '' ? null : Number(form.hourlyWage),
         ...(form.imageUrl.trim() && { imageUrl: form.imageUrl.trim() }),
       }
       const saved = modal?.mode === 'create'
@@ -200,7 +204,7 @@ export default function Employees() {
       </div>
 
       <p style={{ color: '#64748b', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 8, padding: '10px 12px', fontSize: 12, margin: '0 0 14px' }}>
-        Ảnh hồ sơ không phải dữ liệu đăng ký Face ID. Địa chỉ, lương và chấm công chưa có trường tương ứng trong bảng employee.
+        Địa chỉ, lương và chấm công chưa có trường tương ứng trong bảng employee.
       </p>
       {error && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{error}</p>}
 
@@ -294,6 +298,10 @@ export default function Employees() {
               <label>
                 <span style={labelStyle}>Ngày sinh</span>
                 <input disabled={!isEditing} type="date" value={form.dob} onChange={event => setForm({ ...form, dob: event.target.value })} style={inputStyle} />
+              </label>
+              <label>
+                <span style={labelStyle}>Lương theo giờ (VNĐ)</span>
+                <input disabled={!isEditing} type="number" min="0" step="1000" value={form.hourlyWage} onChange={event => setForm({ ...form, hourlyWage: event.target.value })} style={inputStyle} placeholder="Để trống nếu chưa cấu hình" />
               </label>
               <label style={{ gridColumn: '1 / -1' }}>
                 <span style={labelStyle}>Ảnh hồ sơ (URL)</span>

@@ -1,6 +1,13 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { DATABASE } from '../../../database/database.module.js';
-import type { DatabaseClient } from '../../../database/database.types.js';
+import type {
+  TransactionalDatabaseClient,
+} from '../../../database/database.types.js';
 import { requireRow } from '../../../database/repositories/repository.helpers.js';
 import type {
   CreateImportTicketDto,
@@ -26,7 +33,9 @@ const ticketSelect = `
 
 @Injectable()
 export class InventoryImportRepository {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseClient) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: TransactionalDatabaseClient,
+  ) {}
 
   async findImportTickets(branchId?: number) {
     const result = await this.database.query(
@@ -319,5 +328,322 @@ export class InventoryImportRepository {
       );
     }
     return created;
+  }
+
+  async updateImportTicket(
+    id: number,
+    input: CreateImportTicketDto,
+    employeeId: number | null,
+    batches: Array<CreateImportTicketDto['batches'][number] & { batchCode: string }>,
+  ) {
+    await this.database.transaction(async database => {
+      const ticketResult = await database.query(
+        `SELECT branch_id AS "branchId",
+                import_time AS "importTime",
+                processing_status AS "processingStatus"
+           FROM inventory_import_ticket
+          WHERE ticket_id = $1
+          FOR UPDATE`,
+        [id],
+      );
+      const ticket = ticketResult.rows[0];
+      if (!ticket) throw new NotFoundException('Import ticket not found');
+      if (ticket.processingStatus !== 'completed') {
+        throw new BadRequestException('Chỉ có thể chỉnh sửa phiếu nhập đã hoàn tất.');
+      }
+      if (Number(ticket.branchId) !== input.branchId) {
+        throw new BadRequestException('Không thể đổi chi nhánh của phiếu nhập.');
+      }
+
+      const existingResult = await database.query(
+        `SELECT batch_id AS "batchId",
+                quantity,
+                remaining_quantity AS "remainingQuantity"
+           FROM inventory_batch
+          WHERE ticket_id = $1
+            AND deleted_at IS NULL
+          ORDER BY batch_id
+          FOR UPDATE`,
+        [id],
+      );
+      const existingIds = new Set(
+        existingResult.rows.map(row => Number(row.batchId)),
+      );
+      const requestedIds = batches
+        .map(batch => batch.batchId)
+        .filter((batchId): batchId is number => batchId !== undefined);
+      if (
+        new Set(requestedIds).size !== requestedIds.length
+        || requestedIds.some(batchId => !existingIds.has(batchId))
+      ) {
+        throw new BadRequestException('Một hoặc nhiều lô không thuộc phiếu nhập này.');
+      }
+
+      const oldIds = [...existingIds];
+      if (oldIds.length === 0) {
+        throw new BadRequestException('Phiếu nhập không có lô hàng để cập nhật.');
+      }
+      const referencesResult = await database.query(
+        `SELECT batch.batch_id AS "batchId"
+           FROM inventory_batch batch
+          WHERE batch.batch_id = ANY($1::int[])
+            AND (
+              batch.remaining_quantity <> batch.quantity
+              OR EXISTS (
+                SELECT 1 FROM inventory_transfer_detail detail
+                 WHERE detail.batch_id = batch.batch_id
+              )
+              OR EXISTS (
+                SELECT 1 FROM inventory_disposal_detail detail
+                 WHERE detail.batch_id = batch.batch_id
+              )
+              OR EXISTS (
+                SELECT 1 FROM inventory_audit_detail detail
+                 WHERE detail.batch_id = batch.batch_id
+              )
+              OR EXISTS (
+                SELECT 1 FROM counter_inventory counter
+                 WHERE counter.source_batch_id = batch.batch_id
+              )
+            )`,
+        [oldIds],
+      );
+      if (
+        existingResult.rows.some(
+          row => Number(row.remainingQuantity) !== Number(row.quantity),
+        )
+        || referencesResult.rows.length > 0
+      ) {
+        throw new BadRequestException(
+          'Không thể sửa phiếu nhập vì một hoặc nhiều lô đã được sử dụng hoặc tham chiếu.',
+        );
+      }
+
+      let supplierName = input.supplierName?.trim() || 'NCC Tự do';
+      if (input.supplierId != null) {
+        const supplierResult = await database.query(
+          `SELECT supplier_name AS "supplierName"
+             FROM supplier
+            WHERE supplier_id = $1 AND deleted_at IS NULL`,
+          [input.supplierId],
+        );
+        if (!supplierResult.rows[0]) {
+          throw new BadRequestException('Nhà cung cấp không còn khả dụng.');
+        }
+        supplierName = String(supplierResult.rows[0].supplierName);
+      }
+
+      const importDate = input.importTime?.slice(0, 10)
+        ?? new Date(String(ticket.importTime)).toISOString().slice(0, 10);
+      const retainedIds = new Set(requestedIds);
+      for (const batch of batches) {
+        const itemResult = batch.itemType === 'INGREDIENT'
+          ? await database.query(
+            `SELECT ingredient_name AS "itemName", unit
+               FROM ingredient
+              WHERE ingredient_id = $1 AND deleted_at IS NULL`,
+            [batch.ingredientId],
+          )
+          : await database.query(
+            `SELECT product_name AS "itemName", unit
+               FROM product
+              WHERE product_id = $1
+                AND deleted_at IS NULL
+                AND processing_status = 'active'`,
+            [batch.productId],
+          );
+        const item = itemResult.rows[0];
+        if (!item) {
+          throw new BadRequestException('Một mặt hàng không còn khả dụng.');
+        }
+
+        const importDateForBatch = batch.importDate ?? importDate;
+        const values = [
+          batch.itemType,
+          batch.productId ?? null,
+          batch.ingredientId ?? null,
+          item.itemName,
+          item.unit,
+          batch.quantity,
+          importDateForBatch,
+          batch.manufacturedDate ?? null,
+          batch.expiryDate,
+          batch.unitCost,
+        ];
+        if (batch.batchId !== undefined) {
+          const updateResult = await database.query(
+            `UPDATE inventory_batch
+                SET item_type = $1,
+                    product_id = $2,
+                    ingredient_id = $3,
+                    item_name_snapshot = $4,
+                    item_unit_snapshot = $5,
+                    quantity = $6,
+                    remaining_quantity = $6,
+                    import_date = $7,
+                    manufactured_date = $8,
+                    expiry_date = $9,
+                    unit_cost = $10,
+                    processing_status = CASE
+                      WHEN $9::date < CURRENT_DATE THEN 'expired'
+                      ELSE 'active'
+                    END
+              WHERE batch_id = $11
+                AND ticket_id = $12
+                AND deleted_at IS NULL`,
+            [...values, batch.batchId, id],
+          );
+          if (updateResult.rowCount !== 1) {
+            throw new BadRequestException('Không thể cập nhật lô hàng.');
+          }
+        } else {
+          await database.query(
+            `INSERT INTO inventory_batch (
+               batch_code, branch_id, ticket_id, item_type, product_id,
+               ingredient_id, item_name_snapshot, item_unit_snapshot,
+               quantity, remaining_quantity, import_date, manufactured_date,
+               expiry_date, unit_cost, processing_status
+             )
+             VALUES (
+               $1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12, $13,
+               CASE WHEN $12::date < CURRENT_DATE THEN 'expired' ELSE 'active' END
+             )`,
+            [
+              batch.batchCode,
+              input.branchId,
+              id,
+              batch.itemType,
+              batch.productId ?? null,
+              batch.ingredientId ?? null,
+              item.itemName,
+              item.unit,
+              batch.quantity,
+              importDateForBatch,
+              batch.manufacturedDate ?? null,
+              batch.expiryDate,
+              batch.unitCost,
+            ],
+          );
+        }
+      }
+
+      const removedIds = oldIds.filter(batchId => !retainedIds.has(batchId));
+      if (removedIds.length > 0) {
+        await database.query(
+          `UPDATE inventory_batch
+              SET deleted_at = CURRENT_TIMESTAMP
+            WHERE batch_id = ANY($1::int[])
+              AND ticket_id = $2
+              AND deleted_at IS NULL`,
+          [removedIds, id],
+        );
+      }
+
+      await database.query(
+        `UPDATE inventory_import_ticket
+            SET import_time = COALESCE($2::timestamptz, import_time),
+                supplier_id = $3,
+                supplier_name_snapshot = $4,
+                total_amount = (
+                  SELECT ROUND(COALESCE(SUM(
+                    (line.value ->> 'quantity')::numeric
+                    * (line.value ->> 'unitCost')::numeric
+                  ), 0), 2)
+                    FROM jsonb_array_elements($5::jsonb) AS line(value)
+                ),
+                confirmed_by_id = $6,
+                note = NULLIF($7::text, ''),
+                updated_at = CURRENT_TIMESTAMP
+          WHERE ticket_id = $1
+            AND processing_status = 'completed'`,
+        [
+          id,
+          input.importTime ?? null,
+          input.supplierId ?? null,
+          supplierName,
+          JSON.stringify(batches),
+          employeeId,
+          input.note ?? null,
+        ],
+      );
+    });
+    return this.getImportTicketById(id);
+  }
+
+  async cancelImportTicket(id: number) {
+    const result = await this.database.query(
+      `WITH target_ticket AS MATERIALIZED (
+         SELECT ticket.ticket_id
+           FROM inventory_import_ticket ticket
+          WHERE ticket.ticket_id = $1
+            AND ticket.processing_status = 'completed'
+          FOR UPDATE
+       ),
+       locked_batches AS MATERIALIZED (
+         SELECT batch.batch_id, batch.quantity, batch.remaining_quantity
+           FROM target_ticket ticket
+           JOIN inventory_batch batch
+             ON batch.ticket_id = ticket.ticket_id
+            AND batch.deleted_at IS NULL
+          ORDER BY batch.batch_id
+          FOR UPDATE OF batch
+       ),
+       batch_summary AS (
+         SELECT COUNT(*) AS batch_count,
+                COUNT(*) FILTER (
+                  WHERE batch.remaining_quantity = batch.quantity
+                    AND NOT EXISTS (
+                      SELECT 1 FROM inventory_transfer_detail detail
+                       WHERE detail.batch_id = batch.batch_id
+                    )
+                    AND NOT EXISTS (
+                      SELECT 1 FROM inventory_disposal_detail detail
+                       WHERE detail.batch_id = batch.batch_id
+                    )
+                    AND NOT EXISTS (
+                      SELECT 1 FROM inventory_audit_detail detail
+                       WHERE detail.batch_id = batch.batch_id
+                    )
+                    AND NOT EXISTS (
+                      SELECT 1 FROM counter_inventory counter
+                       WHERE counter.source_batch_id = batch.batch_id
+                    )
+                ) AS safe_batch_count
+           FROM locked_batches batch
+       ),
+       eligible_ticket AS (
+         SELECT ticket.ticket_id
+           FROM target_ticket ticket
+           CROSS JOIN batch_summary summary
+          WHERE summary.batch_count > 0
+            AND summary.batch_count = summary.safe_batch_count
+       ),
+       deleted_batches AS (
+         UPDATE inventory_batch batch
+            SET deleted_at = CURRENT_TIMESTAMP
+           FROM locked_batches locked
+           JOIN eligible_ticket ticket ON TRUE
+          WHERE batch.batch_id = locked.batch_id
+         RETURNING batch.batch_id
+       ),
+       cancelled_ticket AS (
+         UPDATE inventory_import_ticket ticket
+            SET processing_status = 'cancelled',
+                updated_at = CURRENT_TIMESTAMP
+           FROM eligible_ticket eligible
+          WHERE ticket.ticket_id = eligible.ticket_id
+            AND (SELECT COUNT(*) FROM deleted_batches) =
+                (SELECT safe_batch_count FROM batch_summary)
+         RETURNING ticket.ticket_id AS "ticketId"
+       )
+       SELECT "ticketId" FROM cancelled_ticket`,
+      [id],
+    );
+    if (!result.rows[0]) {
+      throw new BadRequestException(
+        'Không thể hủy phiếu nhập: phiếu không hợp lệ hoặc có lô đã được sử dụng.',
+      );
+    }
+    return this.getImportTicketById(id);
   }
 }

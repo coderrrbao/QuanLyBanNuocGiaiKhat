@@ -54,8 +54,8 @@ CREATE TRIGGER set_timestamp_branch BEFORE UPDATE ON branch FOR EACH ROW EXECUTE
 
 CREATE TABLE role (
     role_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    role_code VARCHAR(50) NOT NULL UNIQUE, -- 'ADMIN', 'MANAGER', 'CASHIER', 'BARISTA'
-    role_name VARCHAR(100) NOT NULL,       -- 'Chủ chuỗi', 'Quản lý', 'Thu ngân', 'Pha chế'
+    role_code VARCHAR(50) NOT NULL UNIQUE, -- 'ADMIN', 'MANAGER', 'STAFF'
+    role_name VARCHAR(100) NOT NULL,       -- 'Quản trị', 'Quản lý cửa hàng', 'Nhân viên POS'
     allowed_platform VARCHAR(20) NOT NULL DEFAULT 'POS' CHECK (
         allowed_platform IN ('ADMIN', 'POS')
     ),
@@ -121,6 +121,7 @@ CREATE TABLE employee (
     role_id INT REFERENCES role (role_id) ON DELETE SET NULL,
     branch_id INT REFERENCES branch (branch_id) ON DELETE SET NULL,
     full_name VARCHAR(100) NOT NULL,
+    hourly_wage NUMERIC(18, 2) CHECK (hourly_wage >= 0),
     gender VARCHAR(10) CHECK (
         gender IN ('male', 'female', 'other')
     ),
@@ -330,14 +331,12 @@ CREATE TABLE work_shift (
         difference_status IN (
             'NONE',
             'PENDING',
-            'deductSalary',
             'storeExpense',
             'refundCustomer'
         )
     ),
     total_cash_sales NUMERIC(18, 2) DEFAULT 0,
     total_bank_turnover NUMERIC(18, 2) DEFAULT 0,
-    total_wallet_turnover NUMERIC(18, 2) DEFAULT 0,
     total_expense_paid_from_till NUMERIC(18, 2) DEFAULT 0,
     shift_status VARCHAR(20) NOT NULL DEFAULT 'open' CHECK (
         shift_status IN (
@@ -361,19 +360,6 @@ CREATE TABLE shift_attendance_log (
     action_type VARCHAR(20) NOT NULL CHECK (
         action_type IN ('openShift', 'closeShift')
     ),
-    verified_status VARCHAR(20) NOT NULL CHECK (
-        verified_status IN (
-            'SUCCESS',
-            'FAILED',
-            'bypassAdmin'
-        )
-    ),
-    confidence_score NUMERIC(5, 2) CHECK (
-        confidence_score >= 0
-        AND confidence_score <= 100
-    ),
-    liveness_passed BOOLEAN NOT NULL DEFAULT FALSE,
-    snapshot_image_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -636,6 +622,7 @@ CREATE TABLE inventory_import_ticket (
     ),
     processing_status VARCHAR(50) NOT NULL DEFAULT 'completed' CHECK (
         processing_status IN (
+            'draft',
             'pending',
             'completed',
             'cancelled'
@@ -844,7 +831,6 @@ CREATE TABLE invoice (
         payment_method IN (
             'CASH',
             'bankTransfer',
-            'WALLET',
             'SPLIT'
         )
     ),
@@ -957,7 +943,7 @@ CREATE INDEX idx_inventory_disposal_detail_counter ON inventory_disposal_detail 
 WHERE counter_id IS NOT NULL;
 
 -- ==============================================================================
--- 9. NHÓM KIỂM KÊ KHO (AUDIT - KHO TRUNG TÂM & QUẦY BAR)
+-- 9. NHÓM KIỂM KÊ KHO (AUDIT - KHO TỔNG, CHI NHÁNH & QUẦY BAR)
 -- ==============================================================================
 
 CREATE TABLE inventory_audit_ticket (
@@ -987,12 +973,50 @@ CREATE TABLE inventory_audit_detail (
     ticket_id INT NOT NULL REFERENCES inventory_audit_ticket (ticket_id) ON DELETE CASCADE,
     batch_id INT NOT NULL REFERENCES inventory_batch (batch_id) ON DELETE RESTRICT,
     book_quantity NUMERIC(10, 2) NOT NULL CHECK (book_quantity >= 0),
-    physical_quantity NUMERIC(10, 2) NOT NULL CHECK (physical_quantity >= 0),
+    physical_quantity NUMERIC(10, 2) CHECK (physical_quantity >= 0),
     difference_quantity NUMERIC(10, 2) GENERATED ALWAYS AS (
         physical_quantity - book_quantity
     ) STORED,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE counter_inventory_audit_ticket (
+    ticket_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ticket_code VARCHAR(50) NOT NULL UNIQUE,
+    branch_id INT NOT NULL REFERENCES branch (branch_id) ON DELETE RESTRICT,
+    audit_time TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    employee_id INT REFERENCES employee (employee_id) ON DELETE SET NULL,
+    confirmed_by_id INT REFERENCES employee (employee_id) ON DELETE SET NULL,
+    note TEXT,
+    processing_status VARCHAR(50) NOT NULL DEFAULT 'pending' CHECK (
+        processing_status IN ('draft', 'pending', 'completed', 'cancelled')
+    ),
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TRIGGER set_timestamp_counter_inventory_audit BEFORE UPDATE ON counter_inventory_audit_ticket FOR EACH ROW EXECUTE FUNCTION trigger_set_timestamp();
+
+CREATE TABLE counter_inventory_audit_detail (
+    detail_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    ticket_id INT NOT NULL REFERENCES counter_inventory_audit_ticket (ticket_id) ON DELETE CASCADE,
+    counter_id INT NOT NULL REFERENCES counter_inventory (counter_id) ON DELETE RESTRICT,
+    item_name_snapshot VARCHAR(255) NOT NULL,
+    item_unit_snapshot VARCHAR(20) NOT NULL,
+    book_quantity NUMERIC(10, 2) NOT NULL CHECK (book_quantity >= 0),
+    physical_quantity NUMERIC(10, 2) CHECK (physical_quantity >= 0),
+    difference_quantity NUMERIC(10, 2) GENERATED ALWAYS AS (
+        physical_quantity - book_quantity
+    ) STORED,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_counter_inventory_audit_detail UNIQUE (ticket_id, counter_id)
+);
+
+CREATE INDEX idx_counter_inventory_audit_branch_time
+    ON counter_inventory_audit_ticket (branch_id, audit_time DESC);
+
+CREATE INDEX idx_counter_inventory_audit_detail_counter
+    ON counter_inventory_audit_detail (counter_id);
 
 -- ==============================================================================
 -- 10. NHÓM CHI PHÍ VẬN HÀNH & RÚT KÉT (OPEX & OWNER WITHDRAWAL)
@@ -1079,9 +1103,8 @@ CREATE INDEX idx_audit_log_risk ON system_audit_log (risk_level);
 -- 12.1. Roles & Branches
 INSERT INTO role (role_code, role_name, allowed_platform) VALUES
 ('ADMIN', 'Chủ chuỗi / Quản trị viên', 'ADMIN'),
-('MANAGER', 'Quản lý chi nhánh', 'ADMIN'),
-('CASHIER', 'Thu ngân POS', 'POS'),
-('BARISTA', 'Pha chế quầy', 'POS');
+('MANAGER', 'Quản lý cửa hàng', 'ADMIN'),
+('STAFF', 'Nhân viên POS', 'POS');
 
 INSERT INTO branch (branch_code, branch_name, phone_number, address, is_central_hub, is_active) VALUES
 ('CN-DITAN', 'BrewLite Dĩ An', '0901234567', 'Đường N1, Dĩ An, Bình Dương', TRUE, TRUE),
@@ -1094,13 +1117,14 @@ INSERT INTO employee (employee_code, role_id, branch_id, full_name, gender, dob,
 ('NV-CASHIER-01', 3, 1, 'Thu Ngân Dĩ An 01', 'female', '2002-08-15', '0922222222', '$2b$10$SIIi4JOVEocA.EF3wYMBwu362y3c1yPG.ynx8Llm/GWqyR52sOh6K'),
 ('NV-MANAGER-Q5', 2, 2, 'Trần Minh Khoa', 'male', '1993-04-12', '0933333333', '$2b$10$0/i6jQR0Y5kRycSIzTGV0ecVg84ETEvTKejrFD6q35SdnwroyPyXS'),
 ('NV-CASHIER-02', 3, 1, 'Lê Thị Ngọc Hân', 'female', '2001-09-03', '0977777777', '$2b$10$f1iq.ZaB7XWvhLMUIdzmC.qGFvzzDXImWl8TmFs.YMB6x2vLWLiPy'),
-('NV-BARISTA-01', 4, 1, 'Phạm Quốc Việt', 'male', '1999-12-20', '0955555555', '$2b$10$awj//8bpx/Gczc7cD4inaujcfBonoNhtMnJSrm2FhALbv7WAP9852'),
-('NV-CASHIER-Q5-01', 3, 2, 'Võ Thị Mai Anh', 'female', '2000-06-15', '0944444444', '$2b$10$ZyqmyOK5Rhngi.3yNMajOOgBmfXweycwENLi1gTVy0Pl/AHnOnCZq'),
-('NV-BARISTA-Q5-01', 4, 2, 'Đặng Hữu Phúc', 'male', '1998-02-27', '0966666666', '$2b$10$OjTGGMPI/KhV/CPxZo7RQOUD6zJtDzWL7HxInlN0/ua4eK5fYB2NO');
+('NV-BARISTA-01', 3, 1, 'Phạm Quốc Việt', 'male', '1999-12-20', '0955555555', '$2b$10$awj//8bpx/Gczc7cD4inaujcfBonoNhtMnJSrm2FhALbv7WAP9852'),
+('NV-CASHIER-Q5-01', 3, 2, 'Võ Thị Mai Anh', 'female', '2000-06-15', '0944444444', '$2b$12$EVD49f0hc9TF/yASmw7QiuqC84e0qKMtSGcIq8q7Tuddt2u7oGgSW'),
+('NV-BARISTA-Q5-01', 3, 2, 'Đặng Hữu Phúc', 'male', '1998-02-27', '0966666666', '$2b$10$OjTGGMPI/KhV/CPxZo7RQOUD6zJtDzWL7HxInlN0/ua4eK5fYB2NO'),
+('NV-POS-DA-01', 3, 1, 'Nhân viên POS Dĩ An', 'other', '2000-01-01', '0999999999', '$2b$12$NcsLsGSS3eCYLuAG9M7mJO8lz/chYgXzxI14eGK3YBwpdHEHJHU.m');
 
 INSERT INTO "user" (employee_id, role_id, username, password_hash, display_name) VALUES
-(1, 1, 'admin', '$2b$10$EpRmg7473M2g5VbI/n7W2OqYFz5G.k1/bI/N0Z090Z090Z090Z090', 'Bảo Nguyễn (Admin)'),
-(2, 2, 'manager_dian', '$2b$10$EpRmg7473M2g5VbI/n7W2OqYFz5G.k1/bI/N0Z090Z090Z090Z090', 'Quản Lý Dĩ An'),
+(1, 1, 'admin', '$2b$12$NcsLsGSS3eCYLuAG9M7mJO8lz/chYgXzxI14eGK3YBwpdHEHJHU.m', 'Bảo Nguyễn (Admin)'),
+(2, 2, 'quanli', '$2b$12$NcsLsGSS3eCYLuAG9M7mJO8lz/chYgXzxI14eGK3YBwpdHEHJHU.m', 'Quản Lý Dĩ An'),
 (4, 2, 'manager_q5', '$2b$10$EpRmg7473M2g5VbI/n7W2OqYFz5G.k1/bI/N0Z090Z090Z090Z090', 'Quản Lý Quận 5');
 
 -- 12.3. Categories & Products
@@ -1157,7 +1181,17 @@ INSERT INTO ingredient (ingredient_code, ingredient_name, unit, default_unit_cos
 ('ING-TRAI-DAO',  'Đào Ngâm Miếng',               'g',  100.00, 5.00),
 ('ING-CAM',       'Cam Tươi',                     'g',  40.00,  10.00),
 ('ING-SA',        'Sả Tươi',                      'g',  25.00,  10.00),
-('ING-TRAN-CHAU', 'Trân Châu Đen Khô',            'g',  70.00,  2.00);
+('ING-TRAN-CHAU', 'Trân Châu Đen Khô',            'g',  70.00,  2.00),
+('ING-SIRO-VAI',  'Siro Vải',                     'ml', 130.00, 5.00),
+('ING-VAI',       'Vải Ngâm',                     'g',  150.00, 5.00),
+('ING-SIRO-HONG', 'Siro Hoa Hồng',                'ml', 180.00, 5.00),
+('ING-LY-NHUA-M', 'Ly nhựa size M',               'cái', 600.00, 1.00),
+('ING-LY-NHUA-L', 'Ly nhựa size L',               'cái', 800.00, 1.00),
+('ING-NAP-LY',    'Nắp ly nhựa',                  'cái', 300.00, 1.00),
+('ING-ONG-HUT',   'Ống hút nhựa',                 'cái', 150.00, 1.00),
+('ING-KHAN-GIAY', 'Khăn giấy',                    'tờ',  100.00, 1.00),
+('ING-TUI-MANG-VE','Túi mang đi',                  'cái', 500.00, 1.00),
+('ING-MANG-EP',   'Màng ép miệng ly',             'cái', 200.00, 1.00);
 
 INSERT INTO semi_product (semi_product_code, semi_product_name, output_unit, batch_standard_output, shelf_life_hours, prep_time_minutes, storage_guide, standard_cost_per_unit) VALUES
 ('BTP-COT-CF',     'Nước Cốt Cà Phê Ủ Lạnh',  'ml', 1000.00, 24.00, 30, 'Bảo quản ngăn mát 2-5°C, đậy kín',            180.00),
@@ -1171,6 +1205,7 @@ SELECT v.rc, 'PRODUCT', p.product_id, v.note
 FROM (VALUES
     ('RCP-CF-MILK',   'CF-MILK',        'Định lượng cho size M'),
     ('RCP-TEA-PEACH', 'TEA-PEACH',      'Định lượng cho size M'),
+    ('RCP-TEA-VAI',   'TEA-VAI',        'Định lượng cho size M'),
     ('RCP-CF-DEN',    'CF-DEN',         'Định lượng cho size M'),
     ('RCP-CF-BACXIU', 'CF-BACXIU',      'Định lượng cho size M'),
     ('RCP-TS-TT',     'TS-TRUYENTHONG', 'Định lượng cho size M'),
@@ -1198,6 +1233,9 @@ FROM (VALUES
     ('RCP-TEA-PEACH',      'ING-TRAI-DAO',   40,  3.00, FALSE),
     ('RCP-TEA-PEACH',      'ING-CAM',        30,  5.00, FALSE),
     ('RCP-TEA-PEACH',      'ING-SA',         10,  5.00, FALSE),
+    ('RCP-TEA-VAI',        'ING-SIRO-VAI',   20,  0.00, FALSE),
+    ('RCP-TEA-VAI',        'ING-VAI',        40,  3.00, FALSE),
+    ('RCP-TEA-VAI',        'ING-SIRO-HONG',  10,  0.00, FALSE),
     ('RCP-CF-BACXIU',      'ING-SUA-DAC',    30,  2.00, FALSE),
     ('RCP-CF-BACXIU',      'ING-SUA-TUOI',   80,  1.00, FALSE),
     ('RCP-TS-TT',          'ING-KEM-BEO',    25,  1.00, FALSE),
@@ -1223,6 +1261,8 @@ FROM (VALUES
     ('RCP-CF-MILK',   'BTP-COT-CF',     40, 0.00, FALSE),
     ('RCP-TEA-PEACH', 'BTP-TRA-DEN',   150, 0.00, FALSE),
     ('RCP-TEA-PEACH', 'BTP-SIRO-DUONG', 15, 0.00, FALSE),
+    ('RCP-TEA-VAI',   'BTP-TRA-DEN',   150, 0.00, FALSE),
+    ('RCP-TEA-VAI',   'BTP-SIRO-DUONG', 10, 0.00, FALSE),
     ('RCP-CF-DEN',    'BTP-COT-CF',     60, 0.00, FALSE),
     ('RCP-CF-DEN',    'BTP-SIRO-DUONG', 10, 0.00, TRUE),
     ('RCP-CF-BACXIU', 'BTP-COT-CF',     30, 0.00, FALSE),
@@ -1274,6 +1314,7 @@ INSERT INTO supplier (supplier_code, supplier_name, phone_number, contact_person
 ('NCC-ACHAU',       'Công ty TNHH Nguyên Liệu Pha Chế Á Châu',      '02838333333', 'Lê Quốc Dũng',     'info@nlpcachau.example.com',    '1900000000033', 'Techcombank', '120 Hậu Giang, Quận 6, TP.HCM'),
 ('NCC-MONIN',       'Đại Lý Siro Monin Việt Nam',                   '02838444444', 'Phạm Thu Hà',      'monin@daily.example.com',       '1900000000044', 'BIDV',        '88 Nguyễn Thị Minh Khai, Quận 3, TP.HCM'),
 ('NCC-TRAICAY',     'Cửa Hàng Trái Cây Tươi Chợ Lớn',              '0903000055',   'Chị Lan',          NULL,                            NULL,            NULL,          'Chợ Bình Tây, Quận 6, TP.HCM'),
+('NCC-BAOBI',       'Nhà cung cấp bao bì BrewLite',                  '02838777777', 'Nguyễn Thanh Bình', 'baobi@brewlite.example.com',     '1900000000077', 'ACB',         'Khu công nghiệp Tân Bình, TP.HCM'),
 ('NCC-LEPETIT',     'Tiệm Bánh Le Petit',                           '02838666666', 'Võ Minh Tuấn',     'order@lepetit.example.com',     '1900000000066', 'Sacombank',   '15 Trần Hưng Đạo, Quận 5, TP.HCM');
 
 INSERT INTO supplier_item (supplier_id, item_type, ingredient_id, product_id, unit_cost)
@@ -1290,9 +1331,19 @@ FROM (VALUES
     ('NCC-ACHAU',       'INGREDIENT', 'ING-DUONG',      NULL,             22),
     ('NCC-ACHAU',       'PRODUCT',    NULL,             'NUOC-SUOI',      7000),
     ('NCC-MONIN',       'INGREDIENT', 'ING-SIRO-DAO',   NULL,             120),
+    ('NCC-MONIN',       'INGREDIENT', 'ING-SIRO-VAI',   NULL,             130),
+    ('NCC-MONIN',       'INGREDIENT', 'ING-SIRO-HONG',  NULL,             180),
     ('NCC-TRAICAY',     'INGREDIENT', 'ING-TRAI-DAO',   NULL,             100),
+    ('NCC-TRAICAY',     'INGREDIENT', 'ING-VAI',        NULL,             150),
     ('NCC-TRAICAY',     'INGREDIENT', 'ING-CAM',        NULL,             40),
     ('NCC-TRAICAY',     'INGREDIENT', 'ING-SA',         NULL,             25),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-LY-NHUA-M',  NULL,             600),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-LY-NHUA-L',  NULL,             800),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-NAP-LY',     NULL,             300),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-ONG-HUT',    NULL,             150),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-KHAN-GIAY',  NULL,             100),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-TUI-MANG-VE',NULL,             500),
+    ('NCC-BAOBI',       'INGREDIENT', 'ING-MANG-EP',    NULL,             200),
     ('NCC-LEPETIT',     'PRODUCT',    NULL,             'BANH-CROISSANT', 18000),
     ('NCC-LEPETIT',     'PRODUCT',    NULL,             'BANH-TIRAMISU',  28000)
 ) AS v(sc, itype, ic, pc, cost)
@@ -1309,7 +1360,10 @@ FROM (VALUES
     ('ING-KEM-BEO',    2000, 8000),  ('ING-TRA-DEN',   1000, 5000),  ('ING-BOT-MATCHA',  300, 1500),
     ('ING-BOT-CHOCO',   800, 4000),  ('ING-TRAN-CHAU', 2000, 10000), ('ING-DUONG',      5000, 30000),
     ('ING-SIRO-DAO',   1000, 6000),  ('ING-TRAI-DAO',  2000, 8000),  ('ING-CAM',        2000, 10000),
-    ('ING-SA',          500, 3000)
+    ('ING-SA',          500, 3000),  ('ING-SIRO-VAI',  1000, 6000),  ('ING-VAI',        2000, 8000),
+    ('ING-SIRO-HONG',   500, 3000),  ('ING-LY-NHUA-M', 2000, 10000), ('ING-LY-NHUA-L',  2000, 10000),
+    ('ING-NAP-LY',     4000, 20000), ('ING-ONG-HUT',   4000, 20000), ('ING-KHAN-GIAY',  2000, 10000),
+    ('ING-TUI-MANG-VE',1000,  5000), ('ING-MANG-EP',   2000, 10000)
 ) AS v(ic, min_qty, max_qty)
 CROSS JOIN branch b
 JOIN ingredient i ON i.ingredient_code = v.ic;
@@ -1398,7 +1452,7 @@ SELECT v.code, b.branch_id, e.employee_id, sc.schedule_id,
        v.ot::timestamptz, v.ct::timestamptz, e.full_name, v.init_bal, v.status, v.note
 FROM (VALUES
     ('WS-DA-261124-S', 'CN-DITAN', 'NV-CASHIER-01',    'SCH-DA-261124-S1', '2026-11-24 06:55:00+07', '2026-11-24 15:05:00+07', 500000, 'closed', 'Ca sáng bình thường'),
-    ('WS-Q5-261124-S', 'CN-Q5',    'NV-CASHIER-Q5-01', 'SCH-Q5-261124-S1', '2026-11-24 06:58:00+07', '2026-11-24 15:02:00+07', 500000, 'closed', 'Lệch két 5.000đ, trừ lương'),
+    ('WS-Q5-261124-S', 'CN-Q5',    'NV-CASHIER-Q5-01', 'SCH-Q5-261124-S1', '2026-11-24 06:58:00+07', '2026-11-24 15:02:00+07', 500000, 'closed', 'Lệch két 5.000đ'),
     ('WS-DA-261125-S', 'CN-DITAN', 'NV-CASHIER-01',    'SCH-DA-261125-S1', '2026-11-25 06:57:00+07', NULL,                      500000, 'open',   NULL),
     ('WS-Q5-261125-S', 'CN-Q5',    'NV-CASHIER-Q5-01', 'SCH-Q5-261125-S1', '2026-11-25 07:02:00+07', NULL,                      500000, 'open',   NULL)
 ) AS v(code, branch_code, emp_code, sched_code, ot, ct, init_bal, status, note)
@@ -1406,19 +1460,16 @@ JOIN branch       b  ON b.branch_code     = v.branch_code
 JOIN employee     e  ON e.employee_code   = v.emp_code
 JOIN shift_schedule sc ON sc.schedule_code = v.sched_code;
 
-INSERT INTO shift_attendance_log (branch_id, shift_id, employee_id, action_type, verified_status, confidence_score, liveness_passed, snapshot_image_url, created_at)
-SELECT ws.branch_id, ws.shift_id, e.employee_id, v.action, v.status, v.conf, v.live,
-       'https://storage.example.com/attendance/' || lower(v.sc) || '-' || lower(v.action) || '.jpg',
-       v.ts::timestamptz
+INSERT INTO shift_attendance_log (branch_id, shift_id, employee_id, action_type, created_at)
+SELECT ws.branch_id, ws.shift_id, e.employee_id, v.action, v.ts::timestamptz
 FROM (VALUES
-    ('WS-DA-261124-S', 'NV-CASHIER-01',    'openShift',  'SUCCESS', 97.45, TRUE,  '2026-11-24 06:55:00+07'),
-    ('WS-DA-261124-S', 'NV-CASHIER-01',    'closeShift', 'SUCCESS', 96.10, TRUE,  '2026-11-24 15:05:00+07'),
-    ('WS-Q5-261124-S', 'NV-CASHIER-Q5-01', 'openShift',  'FAILED',  62.30, FALSE, '2026-11-24 06:56:00+07'),
-    ('WS-Q5-261124-S', 'NV-CASHIER-Q5-01', 'openShift',  'SUCCESS', 96.80, TRUE,  '2026-11-24 06:58:00+07'),
-    ('WS-Q5-261124-S', 'NV-CASHIER-Q5-01', 'closeShift', 'SUCCESS', 95.25, TRUE,  '2026-11-24 15:02:00+07'),
-    ('WS-DA-261125-S', 'NV-CASHIER-01',    'openShift',  'SUCCESS', 98.02, TRUE,  '2026-11-25 06:57:00+07'),
-    ('WS-Q5-261125-S', 'NV-CASHIER-Q5-01', 'openShift',  'SUCCESS', 94.70, TRUE,  '2026-11-25 07:02:00+07')
-) AS v(sc, emp_code, action, status, conf, live, ts)
+    ('WS-DA-261124-S', 'NV-CASHIER-01',    'openShift',  '2026-11-24 06:55:00+07'),
+    ('WS-DA-261124-S', 'NV-CASHIER-01',    'closeShift', '2026-11-24 15:05:00+07'),
+    ('WS-Q5-261124-S', 'NV-CASHIER-Q5-01', 'openShift',  '2026-11-24 06:58:00+07'),
+    ('WS-Q5-261124-S', 'NV-CASHIER-Q5-01', 'closeShift', '2026-11-24 15:02:00+07'),
+    ('WS-DA-261125-S', 'NV-CASHIER-01',    'openShift',  '2026-11-25 06:57:00+07'),
+    ('WS-Q5-261125-S', 'NV-CASHIER-Q5-01', 'openShift',  '2026-11-25 07:02:00+07')
+) AS v(sc, emp_code, action, ts)
 JOIN work_shift ws ON ws.shift_code    = v.sc
 JOIN employee   e  ON e.employee_code  = v.emp_code;
 
@@ -1441,6 +1492,20 @@ JOIN branch   b  ON b.branch_code    = v.branch_code
 JOIN employee e  ON e.employee_code  = v.emp_code
 JOIN employee cf ON cf.employee_code = v.conf_code
 LEFT JOIN supplier s ON s.supplier_code = v.sup_code;
+
+INSERT INTO inventory_import_ticket (
+    ticket_code, branch_id, import_time, employee_id, confirmed_by_id,
+    supplier_name_snapshot, employee_name_snapshot, total_amount, payment_status, processing_status, note
+)
+SELECT v.ticket_code, b.branch_id, CURRENT_TIMESTAMP, e.employee_id, e.employee_id,
+       'Nhà cung cấp seed menu', e.full_name, 0, 'PAID', 'completed',
+       'Bổ sung tồn đầu kỳ nguyên liệu, bán thành phẩm và sản phẩm để phục vụ menu.'
+FROM (VALUES
+    ('IT-MENU-DA-001', 'CN-DITAN', 'NV-MANAGER-DIAN'),
+    ('IT-MENU-Q5-001', 'CN-Q5',    'NV-MANAGER-Q5')
+) AS v(ticket_code, branch_code, employee_code)
+JOIN branch b ON b.branch_code = v.branch_code
+JOIN employee e ON e.employee_code = v.employee_code;
 
 INSERT INTO inventory_batch (batch_code, branch_id, ticket_id, item_type, product_id, ingredient_id,
     item_name_snapshot, item_unit_snapshot, quantity, remaining_quantity, import_date, manufactured_date,
@@ -1488,6 +1553,80 @@ LEFT JOIN product p            ON p.product_code    = v.prod_code;
 UPDATE inventory_import_ticket t
 SET total_amount = s.sub
 FROM (SELECT ticket_id, SUM(quantity * unit_cost) AS sub FROM inventory_batch GROUP BY ticket_id) s
+WHERE s.ticket_id = t.ticket_id;
+
+INSERT INTO inventory_batch (
+    batch_code, branch_id, ticket_id, item_type, product_id, ingredient_id,
+    item_name_snapshot, item_unit_snapshot, quantity, remaining_quantity,
+    import_date, manufactured_date, expiry_date, unit_cost
+)
+SELECT 'B-MENU-' || v.branch_key || '-' || i.ingredient_code,
+       b.branch_id, t.ticket_id, 'INGREDIENT', NULL, i.ingredient_id,
+       i.ingredient_name, i.unit, q.counter_quantity + q.reserve_quantity, q.reserve_quantity,
+       CURRENT_DATE, NULL, CURRENT_DATE + q.shelf_life_days, i.default_unit_cost
+FROM (VALUES
+    ('DA', 'CN-DITAN', 'IT-MENU-DA-001'),
+    ('Q5', 'CN-Q5',    'IT-MENU-Q5-001')
+) AS v(branch_key, branch_code, ticket_code)
+CROSS JOIN (VALUES
+    ('ING-ROBUSTA',     5000, 5000, 180),
+    ('ING-SUA-DAC',     5000, 5000, 180),
+    ('ING-SIRO-DAO',    3000, 3000, 180),
+    ('ING-DUONG',      10000,10000, 365),
+    ('ING-TRA-DEN',     5000, 5000, 180),
+    ('ING-SUA-TUOI',   10000,10000,  60),
+    ('ING-BOT-MATCHA',  1500, 1500, 180),
+    ('ING-BOT-CHOCO',   3000, 3000, 180),
+    ('ING-KEM-BEO',     5000, 5000, 180),
+    ('ING-TRAI-DAO',    5000, 5000,  30),
+    ('ING-CAM',         5000, 5000,  14),
+    ('ING-SA',          2500, 2500,  14),
+    ('ING-TRAN-CHAU',   5000, 5000, 180),
+    ('ING-SIRO-VAI',    3000, 3000, 180),
+    ('ING-VAI',         5000, 5000,  30),
+    ('ING-SIRO-HONG',   2500, 2500, 180),
+    ('ING-LY-NHUA-M',  10000,10000, 365),
+    ('ING-LY-NHUA-L',  10000,10000, 365),
+    ('ING-NAP-LY',     20000,20000, 365),
+    ('ING-ONG-HUT',    20000,20000, 365),
+    ('ING-KHAN-GIAY',  10000,10000, 365),
+    ('ING-TUI-MANG-VE', 5000, 5000, 365),
+    ('ING-MANG-EP',    10000,10000, 365)
+) AS q(ingredient_code, counter_quantity, reserve_quantity, shelf_life_days)
+JOIN branch b ON b.branch_code = v.branch_code
+JOIN inventory_import_ticket t ON t.ticket_code = v.ticket_code
+JOIN ingredient i ON i.ingredient_code = q.ingredient_code;
+
+INSERT INTO inventory_batch (
+    batch_code, branch_id, ticket_id, item_type, product_id, ingredient_id,
+    item_name_snapshot, item_unit_snapshot, quantity, remaining_quantity,
+    import_date, manufactured_date, expiry_date, unit_cost
+)
+SELECT 'B-MENU-' || v.branch_key || '-' || p.product_code,
+       b.branch_id, t.ticket_id, 'PRODUCT', p.product_id, NULL,
+       p.product_name, p.unit, q.counter_quantity + q.reserve_quantity, q.reserve_quantity,
+       CURRENT_DATE, CURRENT_DATE, CURRENT_DATE + q.shelf_life_days, q.unit_cost
+FROM (VALUES
+    ('DA', 'CN-DITAN', 'IT-MENU-DA-001'),
+    ('Q5', 'CN-Q5',    'IT-MENU-Q5-001')
+) AS v(branch_key, branch_code, ticket_code)
+CROSS JOIN (VALUES
+    ('NUOC-SUOI',      200, 200, 365,  7000),
+    ('BANH-CROISSANT', 100, 100,  14, 18000),
+    ('BANH-TIRAMISU',  100, 100,  14, 28000)
+) AS q(product_code, counter_quantity, reserve_quantity, shelf_life_days, unit_cost)
+JOIN branch b ON b.branch_code = v.branch_code
+JOIN inventory_import_ticket t ON t.ticket_code = v.ticket_code
+JOIN product p ON p.product_code = q.product_code;
+
+UPDATE inventory_import_ticket t
+SET total_amount = s.total_amount
+FROM (
+    SELECT ticket_id, SUM(quantity * unit_cost) AS total_amount
+    FROM inventory_batch
+    WHERE batch_code LIKE 'B-MENU-%'
+    GROUP BY ticket_id
+) s
 WHERE s.ticket_id = t.ticket_id;
 
 -- 12.9. Transfers, Counter Inventory & Semi Batches
@@ -1543,6 +1682,16 @@ FROM (VALUES
 JOIN branch br          ON br.branch_code = v.branch_code
 JOIN inventory_batch b  ON b.batch_code   = v.bc;
 
+INSERT INTO counter_inventory (
+    branch_id, source_batch_id, item_type, product_id, ingredient_id,
+    batch_code, expiry_date, exported_quantity, remaining_quantity, status
+)
+SELECT b.branch_id, b.batch_id, b.item_type, b.product_id, b.ingredient_id,
+       b.batch_code, b.expiry_date, b.quantity - b.remaining_quantity,
+       b.quantity - b.remaining_quantity, 'ACTIVE'
+FROM inventory_batch b
+WHERE b.batch_code LIKE 'B-MENU-%';
+
 INSERT INTO semi_product_batch (batch_code, branch_id, shift_id, semi_product_id, cooked_by_id, batch_count,
     actual_produced_quantity, remaining_quantity, cooked_at, expires_at, total_cost, status, note)
 SELECT v.code, b.branch_id, ws.shift_id, sp.semi_product_id, e.employee_id, v.cnt, v.actual, v.rem,
@@ -1559,6 +1708,30 @@ JOIN branch b        ON b.branch_code        = v.branch_code
 JOIN work_shift ws   ON ws.shift_code        = v.shift_code
 JOIN semi_product sp ON sp.semi_product_code = v.sp_code
 JOIN employee e      ON e.employee_code      = v.cook_code;
+
+INSERT INTO semi_product_batch (
+    batch_code, branch_id, shift_id, semi_product_id, cooked_by_id, batch_count,
+    actual_produced_quantity, remaining_quantity, cooked_at, expires_at, total_cost, status, note
+)
+SELECT 'SPB-MENU-' || v.branch_key || '-' || sp.semi_product_code,
+       b.branch_id, NULL, sp.semi_product_id, e.employee_id,
+       q.quantity / sp.batch_standard_output, q.quantity, q.quantity,
+       CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + q.shelf_life,
+       q.quantity * sp.standard_cost_per_unit, 'ACTIVE',
+       'Tồn bán thành phẩm đầu kỳ cho menu.'
+FROM (VALUES
+    ('DA', 'CN-DITAN', 'NV-BARISTA-01'),
+    ('Q5', 'CN-Q5',    'NV-BARISTA-Q5-01')
+) AS v(branch_key, branch_code, employee_code)
+CROSS JOIN (VALUES
+    ('BTP-COT-CF',     5000::numeric, INTERVAL '24 hours'),
+    ('BTP-TRA-DEN',   10000::numeric, INTERVAL '12 hours'),
+    ('BTP-TRAN-CHAU',  9000::numeric, INTERVAL '6 hours'),
+    ('BTP-SIRO-DUONG', 5000::numeric, INTERVAL '72 hours')
+) AS q(semi_product_code, quantity, shelf_life)
+JOIN branch b ON b.branch_code = v.branch_code
+JOIN employee e ON e.employee_code = v.employee_code
+JOIN semi_product sp ON sp.semi_product_code = q.semi_product_code;
 
 -- 12.10. Disposals, Audits & Operating Expenses
 INSERT INTO inventory_disposal_ticket (ticket_code, branch_id, disposal_time, employee_id, created_by_role, confirmed_by_id,
@@ -1648,12 +1821,12 @@ SELECT v.code, b.branch_id, ws.shift_id, e.employee_id, c.customer_id, pr.promot
        v.pay, v.cash, v.status, v.cancel_reason, cb.employee_id, cb.full_name, v.created::timestamptz
 FROM (VALUES
     ('INV-DA-261124-001', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    '0909999999', NULL,            'customerTier',     'CASH',         110000, 'paid',      NULL,                      NULL,              '2026-11-24 08:15:00+07'),
-    ('INV-DA-261124-002', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    NULL,         NULL,            'NONE',             'bankTransfer', 0,      'paid',      NULL,                      NULL,              '2026-11-24 09:40:00+07'),
-    ('INV-DA-261124-003', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    NULL,         'PRM-HAPPY-TRA', 'promotionAuto',    'WALLET',       0,      'paid',      NULL,                      NULL,              '2026-11-24 10:20:00+07'),
+    ('INV-DA-261124-002', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    NULL,         NULL,            'NONE',             'CASH',         60000,  'paid',      NULL,                      NULL,              '2026-11-24 09:40:00+07'),
+    ('INV-DA-261124-003', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    NULL,         'PRM-HAPPY-TRA', 'promotionAuto',    'CASH',         40000,  'paid',      NULL,                      NULL,              '2026-11-24 10:20:00+07'),
     ('INV-DA-261124-004', 'CN-DITAN', 'WS-DA-261124-S', 'NV-CASHIER-01',    NULL,         NULL,            'NONE',             'CASH',         40000,  'cancelled', 'Khách đổi ý, hủy món',    'NV-MANAGER-DIAN', '2026-11-24 11:05:00+07'),
     ('INV-DA-261125-001', 'CN-DITAN', 'WS-DA-261125-S', 'NV-CASHIER-01',    NULL,         NULL,            'NONE',             'CASH',         100000, 'paid',      NULL,                      NULL,              '2026-11-25 07:35:00+07'),
     ('INV-Q5-261124-001', 'CN-Q5',    'WS-Q5-261124-S', 'NV-CASHIER-Q5-01', NULL,         NULL,            'NONE',             'CASH',         130000, 'paid',      NULL,                      NULL,              '2026-11-24 09:10:00+07'),
-    ('INV-Q5-261124-002', 'CN-Q5',    'WS-Q5-261124-S', 'NV-CASHIER-Q5-01', '0912000006', 'PRM-WELCOME',   'promotionVoucher', 'bankTransfer', 0,      'paid',      NULL,                      NULL,              '2026-11-24 10:45:00+07'),
+    ('INV-Q5-261124-002', 'CN-Q5',    'WS-Q5-261124-S', 'NV-CASHIER-Q5-01', '0912000006', 'PRM-WELCOME',   'promotionVoucher', 'CASH',         70000,  'paid',      NULL,                      NULL,              '2026-11-24 10:45:00+07'),
     ('INV-Q5-261125-001', 'CN-Q5',    'WS-Q5-261125-S', 'NV-CASHIER-Q5-01', NULL,         NULL,            'NONE',             'CASH',         100000, 'paid',      NULL,                      NULL,              '2026-11-25 08:05:00+07')
 ) AS v(code, branch_code, shift_code, emp_code, cust_phone, promo_code, src, pay, cash, status, cancel_reason, cancel_by, created)
 JOIN branch       b  ON b.branch_code    = v.branch_code
@@ -1728,9 +1901,6 @@ SET total_cash_sales =
     total_bank_turnover =
         COALESCE((SELECT SUM(i.final_amount) FROM invoice i
                   WHERE i.shift_id = ws.shift_id AND i.processing_status = 'paid' AND i.payment_method = 'bankTransfer'), 0),
-    total_wallet_turnover =
-        COALESCE((SELECT SUM(i.final_amount) FROM invoice i
-                  WHERE i.shift_id = ws.shift_id AND i.processing_status = 'paid' AND i.payment_method = 'WALLET'), 0),
     total_expense_paid_from_till =
         COALESCE((SELECT SUM(e.amount) FROM operating_expense e
                   WHERE e.shift_id = ws.shift_id
@@ -1744,7 +1914,7 @@ UPDATE work_shift
 SET actual_balance    = initial_balance + total_cash_sales - total_expense_paid_from_till
                         + (CASE WHEN shift_code = 'WS-Q5-261124-S' THEN -5000 ELSE 0 END),
     difference_amount = CASE WHEN shift_code = 'WS-Q5-261124-S' THEN -5000 ELSE 0 END,
-    difference_status = CASE WHEN shift_code = 'WS-Q5-261124-S' THEN 'deductSalary' ELSE 'NONE' END
+    difference_status = 'NONE'
 WHERE shift_status = 'closed' AND shift_code IN ('WS-DA-261124-S', 'WS-Q5-261124-S');
 
 -- 12.13. Audit Trail Logs
@@ -1755,8 +1925,7 @@ FROM (VALUES
     ('CN-DITAN', 'NV-CASHIER-01',    'OPEN_SHIFT',           'INFO',    'work_shift',                'WS-DA-261124-S',     'Mở ca bán hàng, tiền đầu ca 500.000đ',             '{"initial_balance":500000}',                                    '2026-11-24 06:55:00+07'),
     ('CN-DITAN', 'NV-MANAGER-DIAN',  'CANCEL_INVOICE',       'WARNING', 'invoice',                   'INV-DA-261124-004',  'Hủy hóa đơn do khách đổi ý',                       '{"reason":"Khách đổi ý, hủy món","amount":32000}',              '2026-11-24 11:05:00+07'),
     ('CN-DITAN', 'NV-MANAGER-DIAN',  'DISPOSE_INVENTORY',    'WARNING', 'inventory_disposal_ticket', 'IDT-DA-261124-001',  'Hủy bánh hết hạn và sữa tươi đổ vỡ',               '{"total_items":2}',                                             '2026-11-24 21:30:00+07'),
-    ('CN-Q5',    'NV-CASHIER-Q5-01', 'FACE_VERIFY_FAILED',   'WARNING', 'shift_attendance_log',      'WS-Q5-261124-S',     'Điểm danh AI thất bại lần 1, độ tin cậy thấp',     '{"confidence":62.3,"liveness":false}',                          '2026-11-24 06:56:00+07'),
-    ('CN-Q5',    'NV-CASHIER-Q5-01', 'CLOSE_SHIFT_DIFFERENCE','DANGER', 'work_shift',                'WS-Q5-261124-S',     'Chênh lệch tiền két -5.000đ khi chốt ca',          '{"difference":-5000,"resolution":"deductSalary"}',              '2026-11-24 15:02:00+07'),
+    ('CN-Q5',    'NV-CASHIER-Q5-01', 'CLOSE_SHIFT_DIFFERENCE','DANGER', 'work_shift',                'WS-Q5-261124-S',     'Chênh lệch tiền két -5.000đ khi chốt ca',          '{"difference":-5000,"resolution":"storeExpense"}',              '2026-11-24 15:02:00+07'),
     ('CN-Q5',    'NV-MANAGER-Q5',    'TRANSFER_RECEIVED',    'INFO',    'inventory_transfer_ticket', 'TF-DA-Q5-261123-001','Quận 5 xác nhận nhận hàng chuyển kho từ Dĩ An',    '{"items":14}',                                                  '2026-11-23 11:30:00+07'),
     (NULL,       'NV-ADMIN',         'UPDATE_BRANCH_PRICE',  'INFO',    'branch_product_price',     'CN-Q5',              'Cập nhật giá bán riêng tại Quận 5',               '{"product":"CF-MILK","old_price":29000,"new_price":32000}',     '2026-11-10 09:00:00+07'),
     (NULL,       'NV-ADMIN',         'CREATE_PROMOTION',     'INFO',    'promotion',                 'PRM-BF2026',         'Tạo chương trình Black Friday 2026',              '{"voucher":"BLACKFRIDAY15","discount":15}',                     '2026-11-20 14:00:00+07')

@@ -12,7 +12,7 @@ export type OrderItemInput = {
 
 export type CreateInvoiceInput = {
   customerId?: number
-  payment: 'cash' | 'transfer'
+  payment: 'cash'
   cashReceived: number
   voucherCode?: string
   items: OrderItemInput[]
@@ -28,7 +28,7 @@ export type InvoiceRecord = {
   totalAmount: number | string
   discountAmount: number | string
   finalAmount: number | string
-  paymentMethod: 'CASH' | 'bankTransfer' | 'WALLET'
+  paymentMethod: 'CASH' | 'bankTransfer'
   cashReceived: number | string
   changeAmount: number | string
   processingStatus: string
@@ -84,8 +84,8 @@ export const invoice = {
         employeeId: session.employee.employeeId,
         shiftId: shift.shiftId,
         customerId: input.customerId,
-        paymentMethod: input.payment === 'cash' ? 'CASH' : 'bankTransfer',
-        cashReceived: input.payment === 'cash' ? input.cashReceived : 0,
+        paymentMethod: 'CASH',
+        cashReceived: input.cashReceived,
         voucherCode: input.voucherCode,
         items: input.items,
       }),

@@ -13,7 +13,7 @@ async function bootstrap() {
     .filter(Boolean);
   app.enableCors({
     origin: allowedOrigins,
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Branch-Code'],
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
   app.use(express.json());

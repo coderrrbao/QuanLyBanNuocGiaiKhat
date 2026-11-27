@@ -138,7 +138,7 @@ export default function Schedule({ storeId }: Props) {
     setLoadingBranches(true)
     setBranchError('')
 
-    branch.findAll({ type: 'retail', status: 'active', page: 1, limit: 100 })
+    branch.findAll({ status: 'active', page: 1, limit: 100 })
       .then(result => {
         if (!active) return
         setBranches(result.data)

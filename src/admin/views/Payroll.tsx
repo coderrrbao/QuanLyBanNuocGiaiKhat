@@ -1,102 +1,126 @@
-import { employees, shifts } from '../data/mockData'
+import { useEffect, useMemo, useState } from 'react'
+import * as XLSX from 'xlsx'
+import { payroll } from '../lib/api'
+import type { PayrollRecord } from '../lib/api/payroll'
 
-function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
+function fmt(value: number | string | null) {
+  if (value === null) return 'Chưa cấu hình'
+  return `${Number(value).toLocaleString('vi-VN')}₫`
+}
+
+function currentMonth() {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
 
 export default function Payroll() {
-  const empPayroll = employees.map(e => {
-    const empShifts = shifts.filter(s => s.employee === e.name)
-    const hours = empShifts.length * 8
-    const base = hours * e.wage
-    const deduction = e.name === 'Trần Văn Minh' ? 50000 : 0
-    const net = base - deduction
-    return { ...e, hours, base, deduction, net, empShifts: empShifts.length }
-  })
+  const [selectedMonth, setSelectedMonth] = useState(currentMonth)
+  const [records, setRecords] = useState<PayrollRecord[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    payroll.findMonthly(selectedMonth)
+      .then(result => {
+        if (active) setRecords(result)
+      })
+      .catch(reason => {
+        if (active) setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu bảng lương.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [selectedMonth])
+
+  const configuredRecords = records.filter(record => record.hourlyWage !== null)
+  const totalPayroll = configuredRecords.reduce((sum, record) => sum + Number(record.totalPay ?? 0), 0)
+  const unconfiguredCount = records.length - configuredRecords.length
+
+  const exportPayroll = () => {
+    const rows = records.map(record => ({
+      'Mã nhân viên': record.employeeCode,
+      'Nhân viên': record.employeeName,
+      'Chi nhánh': record.branchName ?? '',
+      'Số ca hoàn thành': record.shiftCount,
+      'Giờ làm theo lịch': Number(record.scheduledHours),
+      'Lương/giờ': record.hourlyWage === null ? '' : Number(record.hourlyWage),
+      'Lương cơ bản': record.totalPay === null ? '' : Number(record.totalPay),
+      'Trạng thái lương': record.hourlyWage === null ? 'Chưa cấu hình' : 'Đã tính',
+    }))
+    const sheet = XLSX.utils.json_to_sheet(rows)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, sheet, 'Bảng lương')
+    XLSX.writeFile(workbook, `bang-luong-${selectedMonth}.xlsx`)
+  }
+
+  const monthLabel = useMemo(() => {
+    const [year, month] = selectedMonth.split('-')
+    return `Tháng ${Number(month)}/${year}`
+  }, [selectedMonth])
 
   return (
     <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: 1020 }}>
       <div className="section-header">
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Chấm lương</h1>
-          <p style={{ fontSize: 13, color: '#9ca3af', margin: '2px 0 0' }}>Tính lương, trừ lương, xuất bảng lương tháng 8/2025</p>
+          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>Bảng lương</h1>
+          <p style={{ fontSize: 13, color: '#9ca3af', margin: '2px 0 0' }}>
+            Giờ làm từ ca đã hoàn thành × lương theo giờ đã cấu hình · {monthLabel}
+          </p>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' as const }}>
-          <select>
-            <option>Tháng 8/2025</option>
-            <option>Tháng 7/2025</option>
-          </select>
-          <button className="btn btn-secondary">↓ Xuất Excel</button>
-          <button className="btn btn-primary">Xác nhận trả lương</button>
+          <input type="month" value={selectedMonth} onChange={event => setSelectedMonth(event.target.value)} />
+          <button type="button" className="btn btn-secondary" onClick={exportPayroll} disabled={loading || records.length === 0}>
+            ↓ Xuất Excel
+          </button>
         </div>
       </div>
 
-      <div className="card-scroll">
-        <table style={{ minWidth: 600 }}>
-          <thead>
-            <tr>
-              <th>Nhân viên</th>
-              <th>Ca làm</th>
-              <th>Giờ làm</th>
-              <th>Lương/giờ</th>
-              <th>Lương cơ bản</th>
-              <th>Trừ lương</th>
-              <th>Thực nhận</th>
-              <th>Lý do trừ</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {empPayroll.filter(e => e.status === 'active').map(e => (
-              <tr key={e.id}>
-                <td style={{ fontWeight: 500 }}>{e.name}</td>
-                <td className="mono">{e.empShifts}</td>
-                <td className="mono">{e.hours}h</td>
-                <td className="mono" style={{ fontSize: 12, color: '#6b7280' }}>{fmt(e.wage)}</td>
-                <td className="mono">{fmt(e.base)}</td>
-                <td className="mono" style={{ color: e.deduction > 0 ? '#ef4444' : '#9ca3af' }}>
-                  {e.deduction > 0 ? '- ' + fmt(e.deduction) : '—'}
-                </td>
-                <td className="mono" style={{ fontWeight: 700, fontSize: 15, color: '#0ea5a0' }}>{fmt(e.net)}</td>
-                <td style={{ fontSize: 12, color: '#9ca3af' }}>
-                  {e.deduction > 0 ? 'Vi phạm nội quy' : '—'}
-                </td>
-                <td>
-                  <button className="btn btn-secondary" style={{ fontSize: 11, padding: '4px 8px' }}>Trừ lương</button>
-                </td>
+      {error && <div role="alert" style={{ marginBottom: 12, color: '#b91c1c', background: '#fef2f2', borderRadius: 8, padding: '10px 12px' }}>{error}</div>}
+      {unconfiguredCount > 0 && (
+        <div role="status" style={{ marginBottom: 12, color: '#92400e', background: '#fffbeb', borderRadius: 8, padding: '10px 12px', fontSize: 13 }}>
+          {unconfiguredCount} nhân viên chưa được cấu hình lương theo giờ. Hãy cập nhật hồ sơ nhân viên trước khi tính đủ bảng lương.
+        </div>
+      )}
+
+      {loading ? (
+        <div style={{ padding: 24, color: '#64748b' }}>Đang tải bảng lương...</div>
+      ) : (
+        <div className="card-scroll">
+          <table style={{ minWidth: 700 }}>
+            <thead>
+              <tr>
+                <th>Nhân viên</th>
+                <th>Ca hoàn thành</th>
+                <th>Giờ làm</th>
+                <th>Lương/giờ</th>
+                <th>Lương cơ bản</th>
               </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td colSpan={6} style={{ fontWeight: 700, fontSize: 14, padding: '14px 14px', textAlign: 'right', color: '#374151' }}>Tổng chi lương:</td>
-              <td className="mono" style={{ fontWeight: 700, fontSize: 16, color: '#0ea5a0', padding: '14px 14px' }}>
-                {fmt(empPayroll.filter(e => e.status === 'active').reduce((s, e) => s + e.net, 0))}
-              </td>
-              <td colSpan={2}></td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
-
-      {/* Attendance summary */}
-      <div style={{ marginTop: 24 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14 }}>Chi tiết ngày công</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14 }}>
-          {empPayroll.filter(e => e.status === 'active').map(e => (
-            <div key={e.id} className="stat-card">
-              <div style={{ fontWeight: 600, marginBottom: 6 }}>{e.name}</div>
-              <div style={{ fontSize: 13, color: '#6b7280', marginBottom: 4 }}>
-                <span className="mono">{e.empShifts}</span> ca × <span className="mono">8h</span> = <span className="mono">{e.hours}h</span>
-              </div>
-              <div style={{ fontSize: 13, color: '#6b7280' }}>
-                <span className="mono">{e.hours}h</span> × <span className="mono">{fmt(e.wage)}</span> = <span className="mono" style={{ color: '#0ea5a0', fontWeight: 600 }}>{fmt(e.base)}</span>
-              </div>
-              {e.deduction > 0 && (
-                <div style={{ marginTop: 6, fontSize: 12, color: '#ef4444' }}>Trừ: {fmt(e.deduction)} (vi phạm)</div>
-              )}
-            </div>
-          ))}
+            </thead>
+            <tbody>
+              {records.map(record => (
+                <tr key={record.employeeId}>
+                  <td style={{ fontWeight: 500 }}>{record.employeeName}</td>
+                  <td className="mono">{record.shiftCount}</td>
+                  <td className="mono">{Number(record.scheduledHours).toLocaleString('vi-VN')}h</td>
+                  <td className="mono" style={{ fontSize: 12, color: '#6b7280' }}>{fmt(record.hourlyWage)}</td>
+                  <td className="mono" style={{ fontWeight: 700, color: record.totalPay === null ? '#92400e' : '#0ea5a0' }}>{fmt(record.totalPay)}</td>
+                </tr>
+              ))}
+              {records.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', color: '#64748b', padding: 24 }}>Không có nhân viên.</td></tr>}
+            </tbody>
+            <tfoot>
+              <tr>
+                <td colSpan={4} style={{ fontWeight: 700, fontSize: 14, padding: '14px 14px', textAlign: 'right', color: '#374151' }}>Tổng lương đã cấu hình:</td>
+                <td className="mono" style={{ fontWeight: 700, fontSize: 16, color: '#0ea5a0', padding: '14px 14px' }}>{fmt(totalPayroll)}</td>
+              </tr>
+            </tfoot>
+          </table>
         </div>
-      </div>
+      )}
     </div>
   )
 }

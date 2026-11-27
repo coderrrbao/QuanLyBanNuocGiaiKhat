@@ -10,6 +10,12 @@ import {
 } from 'class-validator';
 
 export class CreateImportBatchDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  batchId?: number;
+
   @IsIn(['INGREDIENT', 'PRODUCT'])
   itemType!: 'INGREDIENT' | 'PRODUCT';
 

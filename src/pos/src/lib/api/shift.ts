@@ -46,13 +46,14 @@ export const shift = {
       },
     })
   },
-  async openCurrentShift(input: { initialBalance: number; note?: string }) {
+  async openCurrentShift(input: { initialBalance: number; scheduleId: number; note?: string }) {
     const employee = sessionEmployee()
     const result = await apiRequest<PosShiftSession>('shift/work', {
       method: 'POST',
       body: JSON.stringify({
         branchId: employee.branchId,
         employeeId: employee.employeeId,
+        scheduleId: input.scheduleId,
         initialBalance: input.initialBalance,
         note: input.note,
       }),
@@ -71,11 +72,7 @@ export const shift = {
       method: 'POST',
       body: JSON.stringify({ actualCash: input.actualCash, note: input.explanation?.trim() || undefined }),
     })
-    const session = posAuthStore.getSession()
-    if (session) {
-      const { shift: _closedShift, ...employeeSession } = session
-      posAuthStore.setSession(employeeSession)
-    }
+    posAuthStore.clear()
     return result
   },
 }

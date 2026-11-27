@@ -18,9 +18,10 @@ export class CreateAuditDetailDto {
   batchId!: number;
 
   @Type(() => Number)
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
-  physicalQuantity!: number;
+  physicalQuantity?: number | null;
 }
 
 export class CreateAuditTicketDto {

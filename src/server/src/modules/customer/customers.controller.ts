@@ -5,11 +5,12 @@ import { CreateCustomerDto, PosCustomerLookupDto, UpdateCustomerDto } from './cu
 import { CustomerService } from './customer.service.js';
 
 @Controller('customer')
+@Authorize('ADMIN')
 export class CustomersController {
   constructor(private readonly customerService: CustomerService) {}
 
   @Post('pos-lookup')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   posLookup(@Body() body: PosCustomerLookupDto) {
     return this.customerService.findOne(body.phoneNumber);
   }
@@ -20,6 +21,7 @@ export class CustomersController {
   }
 
   @Get(':phone')
+  @Authorize('ADMIN', 'STAFF')
   findByPhone(@Param() params: PhoneParamsDto) {
     return this.customerService.findOne(params.phone);
   }

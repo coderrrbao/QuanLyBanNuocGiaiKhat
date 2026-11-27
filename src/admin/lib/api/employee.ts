@@ -6,6 +6,7 @@ export type EmployeeRecord = {
   roleId: number | null
   branchId: number | null
   fullName: string
+  hourlyWage: number | string | null
   gender: 'male' | 'female' | 'other' | null
   dob: string | null
   phoneNumber: string
@@ -20,6 +21,7 @@ export type CreateEmployeeInput = {
   pinCode: string
   roleId: number
   branchId: number | null
+  hourlyWage?: number | null
   gender: EmployeeRecord['gender']
   dob: string | null
   imageUrl?: string | null
@@ -27,7 +29,7 @@ export type CreateEmployeeInput = {
 
 export type UpdateEmployeeInput = Partial<
   Pick<EmployeeRecord, 'fullName' | 'roleId' | 'branchId' | 'gender' | 'dob' | 'phoneNumber'>
-> & { imageUrl?: string | null; pinCode?: string }
+> & { imageUrl?: string | null; pinCode?: string; hourlyWage?: number | null }
 
 export const employee = {
   findAll() {

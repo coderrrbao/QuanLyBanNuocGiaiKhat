@@ -1,5 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -25,10 +27,7 @@ export class AuthService {
     }
 
     const roleCode = user.roleCode.toUpperCase();
-    const isAdmin = ['ADMIN', 'QUAN_TRI', 'QUẢN TRỊ', 'QUANTRI', 'Quản trị hệ thống']
-      .includes(user.roleName)
-      || ['ADMIN', 'QUAN_TRI', 'QUẢN TRỊ', 'QUANTRI', 'QUẢN TRỊ HỆ THỐNG']
-        .includes(roleCode);
+    const isAdmin = roleCode === 'ADMIN';
     const isManager = roleCode === 'MANAGER';
     if (!isAdmin && !isManager) {
       throw new UnauthorizedException('Tài khoản không có quyền truy cập trang quản trị.');
@@ -50,6 +49,7 @@ export class AuthService {
       employeeId: user.employeeId,
       employeeCode: user.employeeCode,
       branchId: user.branchId,
+      branchName: user.branchName,
       roleCode: isManager ? 'MANAGER' : 'ADMIN',
     };
 
@@ -59,7 +59,12 @@ export class AuthService {
     };
   }
 
-  async loginPos(input: PosLoginDto, clientAddress: string) {
+  async loginPos(input: PosLoginDto, clientAddress: string, requestBranchCode: string) {
+    const branchCode = requestBranchCode.trim().toUpperCase();
+    if (!branchCode) {
+      throw new BadRequestException('Máy POS chưa được cấu hình mã chi nhánh.');
+    }
+
     const clientKey = createHash('sha256').update(clientAddress).digest('hex');
     const attemptAllowed = await this.authRepository.recordPosLoginAttempt(clientKey, 10);
     if (!attemptAllowed) {
@@ -69,7 +74,7 @@ export class AuthService {
       );
     }
 
-    const candidates = await this.authRepository.findPosEmployees();
+    const candidates = await this.authRepository.findPosEmployees(branchCode);
     const matchedEmployees = (await Promise.all(
       candidates.map(async (candidate) => (
         await compare(input.pinCode, candidate.pinHash) ? candidate : undefined
@@ -85,16 +90,22 @@ export class AuthService {
       throw new UnauthorizedException('Mã PIN không chính xác.');
     }
 
+    await this.authRepository.clearPosLoginAttempts(clientKey);
+    const schedules = await this.authRepository.findAssignedSchedules(employee.employeeId, employee.branchId);
+    if (schedules.length === 0) {
+      throw new ForbiddenException('Hiện tại bạn không có lịch làm việc hôm nay. Vui lòng liên hệ quản lý.');
+    }
+
     if (!env.jwtSecret) {
       throw new ServiceUnavailableException('Chưa cấu hình JWT_SECRET.');
     }
 
-    await this.authRepository.clearPosLoginAttempts(clientKey);
     const posEmployee = {
       employeeId: employee.employeeId,
       employeeCode: employee.employeeCode,
       employeeName: employee.employeeName,
       branchId: employee.branchId,
+      branchCode: employee.branchCode,
       branchName: employee.branchName,
       roleCode: employee.roleCode,
       platform: 'POS',
@@ -102,7 +113,7 @@ export class AuthService {
 
     return {
       token: jwt.sign(posEmployee, env.jwtSecret, { expiresIn: '8h' }),
-      employee: posEmployee,
+      employee: { ...posEmployee, schedules },
     };
   }
 }

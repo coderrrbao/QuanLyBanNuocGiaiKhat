@@ -40,6 +40,7 @@ export default function WarehouseTransfer() {
   const [statusFilter, setStatusFilter] = useState<'all' | InventoryTransferStatus>('all')
   const [search, setSearch] = useState('')
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const [editingTicket, setEditingTicket] = useState<Awaited<ReturnType<typeof transferApi.getTicket>> | null>(null)
   const [expandedTicketId, setExpandedTicketId] = useState<number | null>(null)
   const [ticketDetails, setTicketDetails] = useState<Record<number, Awaited<ReturnType<typeof transferApi.getTicket>>>>({})
   const [loadingTicketId, setLoadingTicketId] = useState<number | null>(null)
@@ -104,7 +105,11 @@ export default function WarehouseTransfer() {
       .then(records => {
         if (active) {
           setAvailableBatches(records.filter(isTransferableBatch))
-          setQuantities({})
+          if (editingTicket?.fromBranchId === Number(sourceBranchId)) {
+            setQuantities(Object.fromEntries(editingTicket.details.map(detail => [detail.batchId, String(detail.quantity)])))
+          } else {
+            setQuantities({})
+          }
         }
       })
       .catch(reason => {
@@ -114,7 +119,7 @@ export default function WarehouseTransfer() {
         if (active) setIsLoadingBatches(false)
       })
     return () => { active = false }
-  }, [sourceBranchId])
+  }, [sourceBranchId, editingTicket])
 
   const reloadTickets = async () => {
     try {
@@ -183,19 +188,66 @@ export default function WarehouseTransfer() {
     setIsSaving(true)
     setError('')
     try {
-      await transferApi.createTicket({
+      const input = {
         fromBranchId,
         toBranchId,
         ...(note.trim() ? { note: note.trim() } : {}),
         details: selectedDetails,
-      })
+      }
+      if (editingTicket) {
+        await transferApi.updateTicket(editingTicket.transferId, input)
+      } else {
+        await transferApi.createTicket(input)
+      }
       setShowCreateForm(false)
+      setEditingTicket(null)
       setNote('')
       setQuantities({})
       await Promise.all([reloadTickets(), reloadBatches()])
-      window.alert('Đã tạo phiếu điều chuyển. Hãy xuất kho khi hàng sẵn sàng vận chuyển.')
+      window.alert(editingTicket ? 'Đã cập nhật phiếu điều chuyển.' : 'Đã tạo phiếu điều chuyển. Hãy xuất kho khi hàng sẵn sàng vận chuyển.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu điều chuyển.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const editTicket = async (ticketId: number) => {
+    setIsSaving(true)
+    setError('')
+    try {
+      const detail = await transferApi.getTicket(ticketId)
+      setTicketDetails(previous => ({ ...previous, [ticketId]: detail }))
+      setEditingTicket(detail)
+      setSourceBranchId(String(detail.fromBranchId))
+      setDestinationBranchId(String(detail.toBranchId))
+      setNote(detail.note ?? '')
+      setShowCreateForm(true)
+      setQuantities({})
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không tải được phiếu để chỉnh sửa.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const cancelTicket = async (ticket: InventoryTransferTicket) => {
+    const message = ticket.transferStatus === 'inTransit'
+      ? `Hủy phiếu ${ticket.transferCode}? Tồn lô tại kho xuất sẽ được hoàn lại.`
+      : `Hủy phiếu ${ticket.transferCode}?`
+    if (!window.confirm(message)) return
+    setIsSaving(true)
+    setError('')
+    try {
+      await transferApi.cancelTicket(ticket.transferId)
+      await Promise.all([reloadTickets(), reloadBatches()])
+      setTicketDetails(previous => {
+        const next = { ...previous }
+        delete next[ticket.transferId]
+        return next
+      })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không hủy được phiếu điều chuyển.')
     } finally {
       setIsSaving(false)
     }
@@ -228,7 +280,11 @@ export default function WarehouseTransfer() {
           <p style={{ margin: '5px 0 0', color: '#64748b', fontSize: 13 }}>Lập phiếu từ kho trung tâm đến chi nhánh, theo dõi xuất kho và tình trạng nhận hàng.</p>
         </div>
         <button
-          onClick={() => { setError(''); setShowCreateForm(value => !value) }}
+          onClick={() => {
+            setError('')
+            setEditingTicket(null)
+            setShowCreateForm(value => !value)
+          }}
           disabled={isLoading || sourceBranches.length === 0 || destinationBranches.length === 0}
           style={{ padding: '9px 14px', border: 0, borderRadius: 7, background: '#00a884', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}
         >
@@ -245,7 +301,7 @@ export default function WarehouseTransfer() {
 
       {showCreateForm && (
         <section style={{ marginBottom: 20, background: '#fff', border: '1px solid #dbe3e8', borderRadius: 9, padding: 18 }}>
-          <h2 style={{ margin: '0 0 14px', fontSize: 16, color: '#0f172a' }}>Lập phiếu mới</h2>
+          <h2 style={{ margin: '0 0 14px', fontSize: 16, color: '#0f172a' }}>{editingTicket ? `Chỉnh sửa ${editingTicket.transferCode}` : 'Lập phiếu mới'}</h2>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, marginBottom: 14 }}>
             <label style={{ display: 'grid', gap: 5, fontSize: 12, fontWeight: 700, color: '#475569' }}>
               Kho xuất
@@ -306,9 +362,9 @@ export default function WarehouseTransfer() {
             </table>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 14 }}>
-            <button onClick={() => setShowCreateForm(false)} style={{ padding: '8px 13px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', color: '#475569', cursor: 'pointer' }}>Hủy</button>
+            <button onClick={() => { setShowCreateForm(false); setEditingTicket(null); setQuantities({}) }} style={{ padding: '8px 13px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', color: '#475569', cursor: 'pointer' }}>Hủy</button>
             <button onClick={() => void createTicket()} disabled={isSaving || isLoadingBatches || selectedDetails.length === 0} style={{ padding: '8px 14px', border: 0, borderRadius: 6, background: '#00a884', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
-              {isSaving ? 'Đang lưu...' : `Tạo phiếu (${selectedDetails.length} lô)`}
+              {isSaving ? 'Đang lưu...' : `${editingTicket ? 'Lưu thay đổi' : 'Tạo phiếu'} (${selectedDetails.length} lô)`}
             </button>
           </div>
         </section>
@@ -355,8 +411,18 @@ export default function WarehouseTransfer() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span style={{ color: '#64748b', fontSize: 12 }}>{ticket.detailCount ?? '—'} lô</span>
                     {ticket.transferStatus === 'pending' && (
+                      <button onClick={() => void editTicket(ticket.transferId)} disabled={isSaving} style={{ padding: '8px 11px', border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff', color: '#334155', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                        Chỉnh sửa
+                      </button>
+                    )}
+                    {ticket.transferStatus === 'pending' && (
                       <button onClick={() => void dispatchTicket(ticket)} disabled={isSaving} style={{ padding: '8px 11px', border: 0, borderRadius: 6, background: '#0284c7', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
                         Xuất kho
+                      </button>
+                    )}
+                    {(ticket.transferStatus === 'pending' || ticket.transferStatus === 'inTransit') && (
+                      <button onClick={() => void cancelTicket(ticket)} disabled={isSaving} style={{ padding: '8px 11px', border: 0, borderRadius: 6, background: '#dc2626', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}>
+                        Hủy phiếu
                       </button>
                     )}
                   </div>

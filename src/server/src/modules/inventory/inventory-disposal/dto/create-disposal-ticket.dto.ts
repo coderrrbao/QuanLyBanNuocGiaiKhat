@@ -51,12 +51,6 @@ export class CreateDisposalTicketDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  supplierId?: number | null;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
   shiftId?: number | null;
 
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)

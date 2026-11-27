@@ -12,11 +12,17 @@ export class ApiError extends Error {
 }
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3000/api'
+export const POS_BRANCH_CODE = process.env.NEXT_PUBLIC_BRANCH_CODE?.trim().toUpperCase() ?? ''
 
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  if (!POS_BRANCH_CODE) {
+    throw new Error('Chưa cấu hình NEXT_PUBLIC_BRANCH_CODE cho máy POS.')
+  }
+
   const endpoint = path.replace(/^\/+/, '')
   const headers = new Headers(init.headers)
   headers.set('Accept', 'application/json')
+  headers.set('X-Branch-Code', POS_BRANCH_CODE)
   if (typeof window !== 'undefined' && !headers.has('Authorization')) {
     const token = posAuthStore.getToken()
     if (token) headers.set('Authorization', `Bearer ${token}`)

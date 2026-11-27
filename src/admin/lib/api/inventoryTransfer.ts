@@ -61,6 +61,19 @@ export const inventoryTransfer = {
     })
   },
 
+  updateTicket(id: number, input: CreateInventoryTransferInput) {
+    return apiRequest<InventoryTransferTicket>(`inventory/transfers/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+  },
+
+  cancelTicket(id: number) {
+    return apiRequest<InventoryTransferTicket>(`inventory/transfers/${id}/cancel`, {
+      method: 'PATCH',
+    })
+  },
+
   dispatchTicket(id: number) {
     return apiRequest<InventoryTransferTicket>(`inventory/transfers/${id}/dispatch`, {
       method: 'POST',

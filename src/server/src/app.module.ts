@@ -20,6 +20,7 @@ import { InventoryModule } from './modules/inventory/inventory.module.js';
 import { CounterInventoryModule } from './modules/counter-inventory/counter-inventory.module.js';
 import { SemiProductBatchModule } from './modules/semi-product-batch/semi-product-batch.module.js';
 import { OperatingExpenseModule } from './modules/operating-expense/operating-expense.module.js';
+import { PayrollModule } from './modules/payroll/payroll.module.js';
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { OperatingExpenseModule } from './modules/operating-expense/operating-ex
     CounterInventoryModule,
     SemiProductBatchModule,
     OperatingExpenseModule,
+    PayrollModule,
     HealthModule,
     BranchModule,
     CustomerModule,

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ApiError, employee, shift } from '../lib/api';
 
 interface Props {
@@ -9,68 +9,16 @@ export default function LoginView({ onSuccess }: Props) {
   const [pin, setPin] = useState('');
   const [shake, setShake] = useState(false);
   const [error, setError] = useState('');
-  const [faceStep, setFaceStep] = useState<'pin' | 'camera' | 'openShift' | 'success'>('pin');
-  const [cameraError, setCameraError] = useState('');
+  const [loginStep, setLoginStep] = useState<'pin' | 'openShift' | 'success'>('pin');
   const [openingCash, setOpeningCash] = useState('');
+  const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);
   const [shiftError, setShiftError] = useState('');
   const [busy, setBusy] = useState(false);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-
-  useEffect(() => {
-    if (faceStep !== 'camera') return;
-
-    let cancelled = false;
-    setCameraError('');
-
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Trình duyệt không hỗ trợ truy cập camera.');
-      return;
-    }
-
-    navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false,
-    }).then(stream => {
-      if (cancelled) {
-        stream.getTracks().forEach(track => track.stop());
-        return;
-      }
-
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-      }
-    }).catch(() => {
-      if (!cancelled) setCameraError('Không thể bật camera. Hãy cho phép truy cập camera rồi thử lại.');
-    });
-
-    return () => {
-      cancelled = true;
-      streamRef.current?.getTracks().forEach(track => track.stop());
-      streamRef.current = null;
-    };
-  }, [faceStep]);
-
-  const stopCamera = () => {
-    streamRef.current?.getTracks().forEach(track => track.stop());
-    streamRef.current = null;
-  };
-
-  const continueWithPinOnly = () => {
-    stopCamera();
-    if (employee.getSession()?.shift) {
-      setFaceStep('success');
-      setTimeout(onSuccess, 650);
-    } else {
-      setFaceStep('openShift');
-    }
-  };
-
   const verifyPin = async () => {
     try {
       setBusy(true);
-      await employee.posLogin(pin);
+      const posEmployee = await employee.posLogin(pin);
+      setSelectedScheduleId(posEmployee.schedules[0]?.scheduleId ?? null);
       try {
         const activeShift = await shift.getCurrentSummary();
         shift.setCurrentShift(activeShift);
@@ -78,7 +26,12 @@ export default function LoginView({ onSuccess }: Props) {
         if (!(reason instanceof ApiError && reason.status === 404)) throw reason;
       }
       setError('');
-      setFaceStep('camera');
+      if (employee.getSession()?.shift) {
+        setLoginStep('success');
+        setTimeout(onSuccess, 650);
+      } else {
+        setLoginStep('openShift');
+      }
     } catch (reason) {
       employee.logout();
       setShake(true);
@@ -90,6 +43,10 @@ export default function LoginView({ onSuccess }: Props) {
   };
 
   const openShift = async () => {
+    if (selectedScheduleId === null) {
+      setShiftError('Hiện tại bạn không có lịch làm việc hôm nay. Vui lòng liên hệ quản lý.');
+      return;
+    }
     if (openingCash.trim() === '') {
       setShiftError('Vui lòng nhập tiền đầu ca; nhập 0 nếu không có tiền mặt.');
       return;
@@ -101,9 +58,9 @@ export default function LoginView({ onSuccess }: Props) {
     }
     try {
       setBusy(true);
-      await shift.openCurrentShift({ initialBalance });
+      await shift.openCurrentShift({ initialBalance, scheduleId: selectedScheduleId });
       setShiftError('');
-      setFaceStep('success');
+      setLoginStep('success');
       setTimeout(onSuccess, 650);
     } catch (reason) {
       setShiftError(reason instanceof Error ? reason.message : 'Không thể mở ca.');
@@ -130,7 +87,7 @@ export default function LoginView({ onSuccess }: Props) {
     <div className="min-h-screen flex flex-col items-center justify-center"
       style={{ background: 'radial-gradient(ellipse 80% 60% at 50% 30%, #1a1000 0%, #0B0E14 100%)' }}>
 
-      {faceStep !== 'pin' && (
+      {loginStep !== 'pin' && (
         <div style={{
           position: 'fixed',
           inset: 0,
@@ -156,79 +113,26 @@ export default function LoginView({ onSuccess }: Props) {
             padding: 28,
             boxShadow: '0 24px 70px rgba(0,0,0,0.55)',
           }}>
-            {faceStep === 'camera' ? (
-              <>
-                <div style={{ textAlign: 'center', marginBottom: 18 }}>
-                  <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, color: '#F1F5F9' }}>Xác thực khuôn mặt</h2>
-                  <p style={{ margin: 0, color: '#94A3B8', fontSize: 15 }}>Nhìn thẳng vào camera để bắt đầu ca làm</p>
-                </div>
-
-                <div style={{
-                  position: 'relative',
-                  width: 'min(360px, 100%)',
-                  aspectRatio: '4 / 3',
-                  margin: '0 auto 18px',
-                  overflow: 'hidden',
-                  borderRadius: 18,
-                  background: '#080A0F',
-                  border: '2px solid #F59E0B',
-                  boxShadow: '0 0 32px rgba(245,158,11,0.18)',
-                }}>
-                  <video
-                    ref={videoRef}
-                    autoPlay
-                    muted
-                    playsInline
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', transform: 'scaleX(-1)' }}
-                  />
-                  <div style={{
-                    position: 'absolute',
-                    inset: '12%',
-                    border: '2px solid rgba(16,185,129,0.95)',
-                    borderRadius: '48%',
-                    boxShadow: '0 0 0 9999px rgba(0,0,0,0.12)',
-                  }} />
-                  <div style={{
-                    position: 'absolute',
-                    left: '12%',
-                    right: '12%',
-                    height: 2,
-                    background: '#10B981',
-                    boxShadow: '0 0 12px #10B981',
-                    animation: 'faceScan 2s ease-in-out infinite',
-                  }} />
-                </div>
-
-                {cameraError ? (
-                  <p style={{ color: '#F87171', textAlign: 'center', fontSize: 13, margin: '0 0 14px' }}>{cameraError}</p>
-                ) : (
-                  <p style={{ color: '#CBD5E1', textAlign: 'center', fontSize: 13, margin: '0 0 14px' }}>Camera đang hoạt động · Đang quét khuôn mặt...</p>
-                )}
-                <p style={{ color: '#94A3B8', textAlign: 'center', fontSize: 12, margin: '0 0 14px' }}>
-                  Backend hiện chưa xác minh liveness; bước này chỉ hiển thị camera.
-                </p>
-
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button
-                    onClick={() => { stopCamera(); employee.logout(); setFaceStep('pin'); setPin(''); setError(''); }}
-                    style={{ flex: 1, height: 48, borderRadius: 10, border: '1px solid #334155', background: 'transparent', color: '#CBD5E1', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    Quay lại
-                  </button>
-                  <button
-                    onClick={continueWithPinOnly}
-                    style={{ flex: 1.4, height: 48, borderRadius: 10, border: 'none', background: '#10B981', color: '#052e20', fontSize: 15, fontWeight: 800, cursor: 'pointer' }}
-                  >
-                    Tiếp tục chỉ với PIN
-                  </button>
-                </div>
-              </>
-            ) : faceStep === 'openShift' ? (
+            {loginStep === 'openShift' ? (
               <>
                 <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, color: '#F1F5F9' }}>Mở ca bán hàng</h2>
                 <p style={{ margin: '0 0 18px', color: '#94A3B8', fontSize: 14 }}>
                   Nhập tiền mặt thực tế đầu ca tại {employee.getSession()?.employee.branchName}.
                 </p>
+                <label style={{ display: 'block', color: '#CBD5E1', fontSize: 13, marginBottom: 6 }}>Lịch làm việc</label>
+                <select
+                  value={selectedScheduleId ?? ''}
+                  onChange={event => setSelectedScheduleId(Number(event.target.value) || null)}
+                  disabled={(employee.getSession()?.employee.schedules.length ?? 0) < 2}
+                  className="w-full px-4 py-3 rounded-xl outline-none"
+                  style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)', marginBottom: 14 }}
+                >
+                  {(employee.getSession()?.employee.schedules ?? []).map(schedule => (
+                    <option key={schedule.scheduleId} value={schedule.scheduleId}>
+                      {schedule.shiftName} · {schedule.startTime}–{schedule.endTime}
+                    </option>
+                  ))}
+                </select>
                 <label style={{ display: 'block', color: '#CBD5E1', fontSize: 13, marginBottom: 6 }}>Tiền đầu ca</label>
                 <input
                   type="number"
@@ -241,7 +145,7 @@ export default function LoginView({ onSuccess }: Props) {
                 {shiftError && <p role="alert" style={{ color: '#F87171', fontSize: 13, marginTop: 10 }}>{shiftError}</p>}
                 <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
                   <button
-                    onClick={() => { employee.logout(); setFaceStep('pin'); setPin(''); }}
+                    onClick={() => { employee.logout(); setLoginStep('pin'); setPin(''); }}
                     style={{ flex: 1, height: 48, borderRadius: 10, border: '1px solid #334155', background: 'transparent', color: '#CBD5E1', fontSize: 15, fontWeight: 700, cursor: 'pointer' }}
                   >
                     Hủy
@@ -271,7 +175,7 @@ export default function LoginView({ onSuccess }: Props) {
                   fontSize: 38,
                   fontWeight: 800,
                 }}>✓</div>
-                <h2 style={{ margin: '0 0 8px', fontSize: 24, color: '#F1F5F9' }}>Xác thực thành công</h2>
+                <h2 style={{ margin: '0 0 8px', fontSize: 24, color: '#F1F5F9' }}>Đăng nhập thành công</h2>
                 <p style={{ margin: 0, color: '#94A3B8', fontSize: 15 }}>Phiên POS và ca làm việc đã sẵn sàng.</p>
               </div>
             )}
@@ -357,10 +261,6 @@ export default function LoginView({ onSuccess }: Props) {
       </div>
 
       <style>{`
-        @keyframes faceScan {
-          0%, 100% { top: 12%; }
-          50% { top: 86%; }
-        }
         @keyframes shake {
           0%, 100% { transform: translateX(0); }
           20% { transform: translateX(-8px); }

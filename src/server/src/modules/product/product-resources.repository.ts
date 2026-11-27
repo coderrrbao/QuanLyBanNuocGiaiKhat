@@ -47,17 +47,22 @@ const recipeSelect = `
     FROM recipe`;
 
 const recipeDetailSelect = `
-  SELECT recipe_detail_id AS "recipeDetailId",
-         recipe_id AS "recipeId",
-         component_type AS "componentType",
-         ingredient_id AS "ingredientId",
-         component_semi_product_id AS "componentSemiProductId",
-         quantity,
-         loss_percentage AS "lossPercentage",
-         is_optional AS "isOptional",
-         created_at AS "createdAt",
-         updated_at AS "updatedAt"
-    FROM recipe_detail`;
+  SELECT recipe_detail.recipe_detail_id AS "recipeDetailId",
+         recipe_detail.recipe_id AS "recipeId",
+         recipe_detail.component_type AS "componentType",
+         recipe_detail.ingredient_id AS "ingredientId",
+         recipe_detail.component_semi_product_id AS "componentSemiProductId",
+         COALESCE(ingredient.ingredient_name, semi_product.semi_product_name) AS "componentName",
+         COALESCE(ingredient.unit, semi_product.output_unit) AS "componentUnit",
+         recipe_detail.quantity,
+         recipe_detail.loss_percentage AS "lossPercentage",
+         recipe_detail.is_optional AS "isOptional",
+         recipe_detail.created_at AS "createdAt",
+         recipe_detail.updated_at AS "updatedAt"
+    FROM recipe_detail
+    LEFT JOIN ingredient ON ingredient.ingredient_id = recipe_detail.ingredient_id
+    LEFT JOIN semi_product
+      ON semi_product.semi_product_id = recipe_detail.component_semi_product_id`;
 
 const productSizeSelect = `
   SELECT size_id AS "sizeId",

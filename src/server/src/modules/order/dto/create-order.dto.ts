@@ -90,8 +90,8 @@ export class CreateOrderDto {
   @MaxLength(100)
   voucherCode?: string;
 
-  @IsIn(['CASH', 'bankTransfer', 'WALLET'])
-  paymentMethod!: 'CASH' | 'bankTransfer' | 'WALLET';
+  @IsIn(['CASH'])
+  paymentMethod!: 'CASH';
 
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })

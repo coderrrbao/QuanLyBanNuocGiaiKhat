@@ -11,17 +11,12 @@ export class InventoryAuditService {
     return this.repository.findTickets(branchId);
   }
 
-  getTicketById(id: number) {
-    return this.repository.getTicketById(id);
+  getTicketById(id: number, branchId?: number) {
+    return this.repository.getTicketById(id, branchId);
   }
 
   createTicket(input: CreateAuditTicketDto, employeeId: number | null) {
-    const batchIds = input.details.map((detail) => detail.batchId);
-    if (new Set(batchIds).size !== batchIds.length) {
-      throw new BadRequestException(
-        'Each inventory batch can appear only once in an audit ticket.',
-      );
-    }
+    this.validateDetails(input);
     return this.repository.createTicket(
       input,
       `AUD-${randomUUID()}`,
@@ -29,7 +24,30 @@ export class InventoryAuditService {
     );
   }
 
-  confirmTicket(id: number, employeeId: number | null, note?: string | null) {
-    return this.repository.confirmTicket(id, employeeId, note);
+  updateTicket(id: number, input: CreateAuditTicketDto, branchId?: number) {
+    this.validateDetails(input);
+    return this.repository.updateTicket(id, input, branchId);
+  }
+
+  cancelTicket(id: number, branchId?: number) {
+    return this.repository.cancelTicket(id, branchId);
+  }
+
+  private validateDetails(input: CreateAuditTicketDto) {
+    const batchIds = input.details.map((detail) => detail.batchId);
+    if (new Set(batchIds).size !== batchIds.length) {
+      throw new BadRequestException(
+        'Each inventory batch can appear only once in an audit ticket.',
+      );
+    }
+  }
+
+  confirmTicket(
+    id: number,
+    employeeId: number | null,
+    note?: string | null,
+    branchId?: number,
+  ) {
+    return this.repository.confirmTicket(id, employeeId, note, branchId);
   }
 }

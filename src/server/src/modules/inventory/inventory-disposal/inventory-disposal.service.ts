@@ -54,8 +54,8 @@ export class InventoryDisposalService {
       branchId,
       employeeId: identity.employeeId,
       createdByRole: identity.roleCode === 'ADMIN' ? 'ADMIN' as const : 'STAFF' as const,
-      confirmedById: identity.roleCode === 'ADMIN' ? identity.employeeId : null,
-      supplierId: identity.roleCode === 'ADMIN' ? input.supplierId ?? null : null,
+      confirmedById: null,
+      supplierId: null,
       shiftId: input.shiftId ?? null,
       requireOpenShift: identity.roleCode !== 'ADMIN',
     };
@@ -77,5 +77,9 @@ export class InventoryDisposalService {
       context.shiftId,
       branchDetails,
     );
+  }
+
+  approveTicket(id: number, employeeId: number | null, branchId?: number) {
+    return this.repository.approveTicket(id, employeeId, branchId);
   }
 }

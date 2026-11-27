@@ -1,9 +1,10 @@
 import { apiRequest } from './client'
 import type { InventoryItemType } from './inventory'
 
-export type InventoryTicketStatus = 'pending' | 'completed' | 'cancelled'
+export type InventoryTicketStatus = 'draft' | 'pending' | 'completed' | 'cancelled'
 
 export type ImportBatchInput = {
+  batchId?: number
   itemType: InventoryItemType
   ingredientId?: number
   productId?: number
@@ -83,6 +84,7 @@ export type DisposalTicket = {
   confirmedById: number | null
   supplierId: number | null
   shiftId: number | null
+  inventoryScope?: 'BRANCH' | 'COUNTER'
   reason: string
   evidenceImageUrl: string | null
   note: string | null
@@ -97,7 +99,6 @@ export type DisposalTicket = {
 export type CreateDisposalTicketInput = {
   branchId: number
   disposalTime?: string
-  supplierId?: number
   shiftId?: number
   reason: string
   evidenceImageUrl?: string
@@ -107,10 +108,10 @@ export type CreateDisposalTicketInput = {
 
 export type AuditDetailInput = {
   batchId: number
-  physicalQuantity: number
+  physicalQuantity?: number
 }
 
-export type AuditDetail = AuditDetailInput & {
+export type AuditDetail = Omit<AuditDetailInput, 'physicalQuantity'> & {
   detailId: number
   batchCode: string
   itemType: InventoryItemType
@@ -119,7 +120,8 @@ export type AuditDetail = AuditDetailInput & {
   itemName: string
   unit: string
   bookQuantity: number | string
-  differenceQuantity: number | string
+  physicalQuantity: number | string | null
+  differenceQuantity: number | string | null
 }
 
 export type AuditTicket = {
@@ -163,6 +165,19 @@ export const inventoryTickets = {
     })
   },
 
+  updateImportTicket(id: number, input: CreateImportTicketInput) {
+    return apiRequest<ImportTicket>(`inventory/import-tickets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+  },
+
+  cancelImportTicket(id: number) {
+    return apiRequest<ImportTicket>(`inventory/import-tickets/${id}/cancel`, {
+      method: 'PATCH',
+    })
+  },
+
   findDisposalTickets(branchId?: number) {
     const query = branchId === undefined ? '' : `?branchId=${encodeURIComponent(String(branchId))}`
     return apiRequest<DisposalTicket[]>(`inventory/disposal-tickets${query}`)
@@ -176,6 +191,12 @@ export const inventoryTickets = {
     return apiRequest<DisposalTicket>('inventory/disposal-tickets', {
       method: 'POST',
       body: JSON.stringify(input),
+    })
+  },
+
+  approveDisposalTicket(id: number) {
+    return apiRequest<DisposalTicket>(`inventory/disposal-tickets/${id}/approve`, {
+      method: 'PATCH',
     })
   },
 
@@ -195,10 +216,23 @@ export const inventoryTickets = {
     })
   },
 
+  updateAuditTicket(id: number, input: CreateAuditTicketInput) {
+    return apiRequest<AuditTicket>(`inventory/audit-tickets/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    })
+  },
+
   confirmAuditTicket(id: number, note?: string) {
     return apiRequest<AuditTicket>(`inventory/audit-tickets/${id}/confirm`, {
       method: 'POST',
       body: JSON.stringify(note ? { note } : {}),
+    })
+  },
+
+  cancelAuditTicket(id: number) {
+    return apiRequest<AuditTicket>(`inventory/audit-tickets/${id}/cancel`, {
+      method: 'POST',
     })
   },
 }

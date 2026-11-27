@@ -40,6 +40,8 @@ export type {
 export { lossReport } from './lossReport'
 export { membershipTier } from './membershipTier'
 export { operatingExpense } from './operatingExpense'
+export { payroll } from './payroll'
+export type { PayrollRecord } from './payroll'
 export type {
   ExpenseApprovalStatus,
   ExpenseCategory,

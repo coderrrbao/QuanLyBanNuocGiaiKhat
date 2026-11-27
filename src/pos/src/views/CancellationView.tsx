@@ -128,7 +128,7 @@ export default function CancellationView({ onBack }: Props) {
       setTickets(current => [result, ...current.filter(ticket => ticket.ticketId !== result.ticketId)])
       setDetails([])
       setNote('')
-      setSuccess(`Đã tạo phiếu ${result.ticketCode} và trừ tồn kho quầy.`)
+      setSuccess(`Đã tạo phiếu ${result.ticketCode}; tồn kho quầy sẽ được trừ sau khi Quản lý/Admin duyệt.`)
 
       try {
         setBatches(await inventory.findBatches())
@@ -157,7 +157,7 @@ export default function CancellationView({ onBack }: Props) {
           style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#94A3B8' }}>←</button>
         <div>
           <h1 className="font-black text-xl">Hao hụt / đổ vỡ kho quầy</h1>
-          <p className="text-xs" style={{ color: '#94A3B8' }}>{branchName} · Lập phiếu và trừ tồn theo lô</p>
+          <p className="text-xs" style={{ color: '#94A3B8' }}>{branchName} · Ghi nhận hao hụt chờ quản lý duyệt</p>
         </div>
         <button onClick={() => void loadData()} disabled={loading || submitting}
           className="ml-auto rounded-xl px-3 py-2 text-sm font-bold"
@@ -176,7 +176,7 @@ export default function CancellationView({ onBack }: Props) {
             </p>
             <p className="mt-3 rounded-xl px-3 py-2 text-xs font-semibold"
               style={{ background: 'rgba(248,113,113,0.1)', color: '#FCA5A5', border: '1px solid rgba(248,113,113,0.2)' }}>
-              Khi lập phiếu, tồn kho quầy sẽ bị trừ ngay. Cần có ca làm việc đang mở.
+              Phiếu sẽ chờ Quản lý/Admin duyệt; tồn kho chỉ bị trừ sau khi được duyệt. Cần có ca làm việc đang mở.
             </p>
 
             {error && <p role="alert" className="mt-4 text-sm font-semibold" style={{ color: '#F87171' }}>{error}</p>}
@@ -287,7 +287,7 @@ export default function CancellationView({ onBack }: Props) {
               disabled={submitting || loading || details.length === 0 || (reason === 'Khác' && !note.trim())}
               className="mt-5 w-full rounded-xl py-3 text-sm font-black"
               style={{ background: '#EF4444', color: '#fff', border: 'none', opacity: submitting || loading || details.length === 0 ? 0.55 : 1 }}>
-              {submitting ? 'Đang tạo phiếu...' : 'Tạo phiếu & trừ tồn kho quầy'}
+              {submitting ? 'Đang tạo phiếu...' : 'Gửi phiếu chờ duyệt'}
             </button>
           </section>
 
@@ -317,6 +317,9 @@ export default function CancellationView({ onBack }: Props) {
                       </span>
                     </div>
                     <p className="mt-1 text-xs" style={{ color: '#CBD5E1' }}>{ticket.reason} · {ticketBatchNames(ticket)}</p>
+                    <p className="mt-1 text-[11px] font-bold" style={{ color: ticket.processingStatus === 'pending' ? '#FBBF24' : '#34D399' }}>
+                      {ticket.processingStatus === 'pending' ? 'Chờ duyệt' : ticket.processingStatus === 'completed' ? 'Đã duyệt' : ticket.processingStatus}
+                    </p>
                     <p className="mt-1 text-[11px]" style={{ color: '#64748B' }}>{dateLabel(ticket.disposalTime)}</p>
                   </article>
                 ))}

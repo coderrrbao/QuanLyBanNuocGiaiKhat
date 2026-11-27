@@ -5,20 +5,24 @@ import { BranchService } from './branch.service.js';
 import { CreateBranchDto, UpdateBranchDto } from './branch.dto.js';
 
 @Controller('branch')
+@Authorize('ADMIN')
 export class BranchesController {
   constructor(private readonly branchService: BranchService) {}
 
   @Get()
+  @Authorize('ADMIN')
   findAll() {
     return this.branchService.findAll();
   }
 
   @Get('id/:id')
+  @Authorize('ADMIN')
   getById(@Param('id', ParseIntPipe) id: number) {
     return this.branchService.getById(id);
   }
 
   @Get(':code')
+  @Authorize('ADMIN')
   findByCode(@Param() params: CodeParamsDto) {
     return this.branchService.findOne(params.code);
   }

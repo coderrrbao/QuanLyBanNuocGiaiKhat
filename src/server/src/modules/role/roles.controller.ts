@@ -5,6 +5,7 @@ import { CreateRoleDto, UpdateRoleDto } from './role.dto.js';
 import { RoleService } from './role.service.js';
 
 @Controller('role')
+@Authorize('ADMIN')
 export class RolesController {
   constructor(private readonly roleService: RoleService) {}
 

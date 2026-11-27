@@ -50,6 +50,7 @@ const menuItems = [
   { label: 'Hóa đơn', view: 'invoice', icon: '▤' },
   { label: 'Kho quầy', view: 'inventory', icon: '▣' },
   { label: 'Mẻ bán thành phẩm', view: 'cooking', icon: '♨' },
+  { label: 'Công thức pha chế', view: 'recipes', icon: '📋' },
   { label: 'Hao hụt / đổ vỡ', view: 'cancellation', icon: '⚠' },
 ];
 
@@ -78,7 +79,6 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
   const [tempToppings, setTempToppings] = useState<number[]>([]);
   const [tempSizeId, setTempSizeId] = useState<number | undefined>();
   const [showPayment, setShowPayment] = useState(false);
-  const [payMethod, setPayMethod] = useState<'cash' | 'transfer'>('cash');
   const [cashInput, setCashInput] = useState('');
 
   // Discount & Member State
@@ -219,13 +219,13 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
       return;
     }
     const cashReceived = Number(cashInput) || 0;
-    if (payMethod === 'cash' && cashReceived < total) {
+    if (cashReceived < total) {
       setPaymentError('Tiền khách đưa chưa đủ thanh toán.');
       return;
     }
     try {
       await invoice.create({
-        payment: payMethod,
+        payment: 'cash',
         cashReceived,
         customerId: member?.id,
         voucherCode: appliedPromo?.code,
@@ -811,20 +811,6 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
               <p className="text-sm" style={{ color: '#94A3B8' }}>Tổng thanh toán</p>
               <p className="text-3xl font-black font-mono-data mt-1" style={{ color: 'var(--primary)' }}>{fmt(total)}</p>
             </div>
-            <div className="flex gap-2">
-              {[{ k: 'cash' as const, label: '💵 Tiền mặt' }, { k: 'transfer' as const, label: '📱 Chuyển khoản' }].map(m => (
-                <button key={m.k} onClick={() => setPayMethod(m.k)}
-                  className="flex-1 py-3 rounded-xl text-sm font-bold"
-                  style={{
-                    background: payMethod === m.k ? 'rgba(245,158,11,0.15)' : 'var(--muted)',
-                    border: `1px solid ${payMethod === m.k ? 'var(--primary)' : 'var(--border)'}`,
-                    color: payMethod === m.k ? 'var(--primary)' : '#94A3B8'
-                  }}>
-                  {m.label}
-                </button>
-              ))}
-            </div>
-            {payMethod === 'cash' && (
               <div>
                 <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Khách đưa</label>
                 <input type="number" placeholder="0"
@@ -838,13 +824,6 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
                   </p>
                 )}
               </div>
-            )}
-            {payMethod === 'transfer' && (
-              <div className="rounded-xl p-4 text-center" style={{ background: 'var(--muted)', border: '1px solid var(--border)' }}>
-                <p className="text-xs" style={{ color: '#94A3B8' }}>STK: <span className="font-mono-data font-bold" style={{ color: '#06B6D4' }}>9876543210</span></p>
-                <p className="text-xs mt-1" style={{ color: '#94A3B8' }}>Ngân hàng: <span className="font-bold">MB Bank</span></p>
-              </div>
-            )}
             {paymentError && <p role="alert" className="text-sm font-semibold" style={{ color: '#F87171' }}>{paymentError}</p>}
             <button onClick={confirmPayment}
               className="w-full h-12 rounded-xl font-black text-base"

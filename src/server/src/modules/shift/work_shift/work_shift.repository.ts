@@ -9,6 +9,7 @@ import type { DatabaseClient, TransactionalDatabaseClient } from '../../../datab
 import { requireRow } from '../../../database/repositories/repository.helpers.js';
 import type { CloseWorkShiftDto } from './dto/close-work-shift.dto.js';
 import type { OpenWorkShiftDto } from './dto/open-work-shift.dto.js';
+import type { ResolveWorkShiftDifferenceDto } from './dto/resolve-work-shift-difference.dto.js';
 import type { WorkShiftQueryDto } from './dto/work-shift-query.dto.js';
 
 const workShiftSelect = `
@@ -27,13 +28,11 @@ const workShiftSelect = `
          work.difference_status AS "differenceStatus",
          work.total_cash_sales AS "totalCashSales",
          work.total_bank_turnover AS "totalBankTurnover",
-         work.total_wallet_turnover AS "totalWalletTurnover",
          work.total_expense_paid_from_till AS "totalExpensePaidFromTill",
          COALESCE(sales.order_count, 0) AS "orderCount",
          COALESCE(sales.revenue, 0) AS revenue,
          COALESCE(sales.cash_sales, 0) AS cash,
          COALESCE(sales.bank_turnover, 0) AS "bankTurnover",
-         COALESCE(sales.wallet_turnover, 0) AS "walletTurnover",
          COALESCE(expenses.cash_expense, 0) AS "cashExpense",
          work.initial_balance
            + COALESCE(sales.cash_sales, 0)
@@ -59,12 +58,7 @@ const workShiftSelect = `
                FILTER (
                  WHERE invoice.processing_status = 'paid'
                    AND invoice.payment_method = 'bankTransfer'
-               ), 0) AS bank_turnover,
-             COALESCE(SUM(invoice.final_amount)
-               FILTER (
-                 WHERE invoice.processing_status = 'paid'
-                   AND invoice.payment_method = 'WALLET'
-               ), 0) AS wallet_turnover
+               ), 0) AS bank_turnover
         FROM invoice
        WHERE invoice.shift_id = work.shift_id
     ) sales ON TRUE
@@ -118,7 +112,7 @@ export class ShiftWorkRepository {
 
   async resolveDifference(
     id: number,
-    differenceStatus: 'NONE' | 'deductSalary' | 'storeExpense' | 'refundCustomer',
+    differenceStatus: ResolveWorkShiftDifferenceDto['differenceStatus'],
     branchId?: number | null,
   ) {
     const result = await this.database.query(
@@ -166,10 +160,6 @@ export class ShiftWorkRepository {
               log.employee_id AS "employeeId",
               employee.full_name AS "employeeName",
               log.action_type AS "actionType",
-              log.verified_status AS "verifiedStatus",
-              log.confidence_score AS "confidenceScore",
-              log.liveness_passed AS "livenessPassed",
-              log.snapshot_image_url AS "snapshotImageUrl",
               log.created_at AS "createdAt"
          FROM shift_attendance_log log
          LEFT JOIN employee ON employee.employee_id = log.employee_id
@@ -224,16 +214,15 @@ export class ShiftWorkRepository {
                    schedule_id, open_time, close_time, employee_name_snapshot,
                    initial_balance, actual_balance, difference_amount,
                    difference_status, total_cash_sales, total_bank_turnover,
-                   total_wallet_turnover, total_expense_paid_from_till,
+                   total_expense_paid_from_till,
                    shift_status, note, created_at, updated_at
        ),
        attendance_log AS (
          INSERT INTO shift_attendance_log (
-           branch_id, shift_id, employee_id, action_type, verified_status,
-           confidence_score, liveness_passed
+           branch_id, shift_id, employee_id, action_type
          )
          SELECT shift.branch_id, shift.shift_id, shift.employee_id,
-                'openShift', 'bypassAdmin', NULL, FALSE
+                'openShift'
            FROM inserted_shift shift
          RETURNING log_id
        )
@@ -332,12 +321,7 @@ export class ShiftWorkRepository {
                   FILTER (
                     WHERE invoice.processing_status = 'paid'
                       AND invoice.payment_method = 'bankTransfer'
-                  ), 0) AS bank_turnover,
-                COALESCE(SUM(invoice.final_amount)
-                  FILTER (
-                    WHERE invoice.processing_status = 'paid'
-                      AND invoice.payment_method = 'WALLET'
-                  ), 0) AS wallet_turnover
+                  ), 0) AS bank_turnover
            FROM target_shift target
            LEFT JOIN invoice ON invoice.shift_id = target.shift_id
           GROUP BY target.shift_id
@@ -362,7 +346,6 @@ export class ShiftWorkRepository {
                 actual_balance = $2,
                 total_cash_sales = sales.cash_sales,
                 total_bank_turnover = sales.bank_turnover,
-                total_wallet_turnover = sales.wallet_turnover,
                 total_expense_paid_from_till = expenses.cash_expense,
                 difference_amount = ROUND(
                   $2::numeric
@@ -393,7 +376,7 @@ export class ShiftWorkRepository {
                    work.initial_balance, work.actual_balance,
                    work.difference_amount, work.difference_status,
                    work.total_cash_sales, work.total_bank_turnover,
-                   work.total_wallet_turnover, work.total_expense_paid_from_till,
+                   work.total_expense_paid_from_till,
                    work.shift_status, work.note, work.created_at, work.updated_at
        ),
        updated_schedule AS (
@@ -406,11 +389,10 @@ export class ShiftWorkRepository {
        ),
        attendance_log AS (
          INSERT INTO shift_attendance_log (
-           branch_id, shift_id, employee_id, action_type, verified_status,
-           confidence_score, liveness_passed
+           branch_id, shift_id, employee_id, action_type
          )
          SELECT work.branch_id, work.shift_id, work.employee_id,
-                'closeShift', 'bypassAdmin', NULL, FALSE
+                'closeShift'
            FROM closed_shift work
          RETURNING log_id
        )
@@ -429,7 +411,6 @@ export class ShiftWorkRepository {
               work.difference_status AS "differenceStatus",
               work.total_cash_sales AS "totalCashSales",
               work.total_bank_turnover AS "totalBankTurnover",
-              work.total_wallet_turnover AS "totalWalletTurnover",
               work.total_expense_paid_from_till AS "totalExpensePaidFromTill",
               work.shift_status AS "shiftStatus",
               work.note,

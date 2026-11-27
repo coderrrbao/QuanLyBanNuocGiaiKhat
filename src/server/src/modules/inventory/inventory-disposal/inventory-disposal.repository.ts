@@ -200,7 +200,7 @@ export class InventoryDisposalRepository {
                 COALESCE($3::timestamptz, CURRENT_TIMESTAMP),
                 context.employee_id,
                 'ADMIN',
-                context.employee_id,
+                NULL,
                 context.supplier_id,
                 context.shift_id,
                 'BRANCH',
@@ -208,28 +208,12 @@ export class InventoryDisposalRepository {
                 NULLIF($8::text, ''),
                 NULLIF($9::text, ''),
                 context.total_amount,
-                'completed'
+                'pending'
            FROM eligible_context context
          RETURNING ticket_id, ticket_code, branch_id, disposal_time,
                    employee_id, created_by_role, confirmed_by_id,
                    supplier_id, shift_id, inventory_scope, reason, evidence_image_url,
                    note, total_amount, processing_status, created_at, updated_at
-       ),
-       updated_batches AS (
-         UPDATE inventory_batch batch
-            SET remaining_quantity = batch.remaining_quantity - detail.quantity,
-                processing_status = CASE
-                  WHEN batch.remaining_quantity - detail.quantity = 0 THEN 'disposed'
-                  WHEN batch.expiry_date < CURRENT_DATE THEN 'expired'
-                  ELSE batch.processing_status
-                END
-           FROM input_details detail
-           JOIN locked_batches locked ON locked.batch_id = detail.batch_id
-           CROSS JOIN inserted_ticket ticket
-          WHERE batch.batch_id = detail.batch_id
-            AND batch.branch_id = ticket.branch_id
-         RETURNING batch.batch_id, batch.unit_cost, batch.remaining_quantity,
-                   batch.processing_status
        ),
        inserted_details AS (
          INSERT INTO inventory_disposal_detail (
@@ -238,9 +222,9 @@ export class InventoryDisposalRepository {
          SELECT ticket.ticket_id,
                 detail.batch_id,
                 detail.quantity,
-                updated.unit_cost
+                locked.unit_cost
            FROM input_details detail
-           JOIN updated_batches updated ON updated.batch_id = detail.batch_id
+           JOIN locked_batches locked ON locked.batch_id = detail.batch_id
            CROSS JOIN inserted_ticket ticket
          RETURNING detail_id, ticket_id, batch_id, counter_id, quantity, unit_cost
        )
@@ -492,7 +476,7 @@ export class InventoryDisposalRepository {
          VALUES (
            $1, $2, COALESCE($3::timestamptz, CURRENT_TIMESTAMP), $4,
            $5, $6, $7, $8, 'COUNTER', $9, NULLIF($10::text, ''),
-           NULLIF($11::text, ''), $12, 'completed'
+           NULLIF($11::text, ''), $12, 'pending'
          )
          RETURNING ticket_id AS "ticketId",
                    ticket_code AS "ticketCode",
@@ -519,28 +503,6 @@ export class InventoryDisposalRepository {
 
       const insertedDetails = [];
       for (const detail of detailsWithCost) {
-        const updateResult = await database.query<{
-          remainingQuantity: string | number;
-          status: string;
-        }>(
-          `UPDATE counter_inventory
-              SET remaining_quantity = remaining_quantity - $2,
-                  status = CASE
-                    WHEN remaining_quantity - $2 = 0 THEN 'DISPOSED'
-                    ELSE 'ACTIVE'
-                  END
-            WHERE counter_id = $1
-              AND branch_id = $3
-              AND status = 'ACTIVE'
-              AND remaining_quantity >= $2
-          RETURNING remaining_quantity AS "remainingQuantity", status`,
-          [detail.counterId, detail.quantity, context.branchId],
-        );
-        const updatedStock = updateResult.rows[0];
-        if (!updatedStock) {
-          throw new BadRequestException(`Không đủ tồn kho quầy cho lô ${detail.counterId}.`);
-        }
-
         const detailResult = await database.query<{ detailId: number }>(
           `INSERT INTO inventory_disposal_detail (
              ticket_id, batch_id, counter_id, quantity, unit_cost
@@ -569,8 +531,8 @@ export class InventoryDisposalRepository {
           quantity: detail.quantity,
           unitCost: detail.unitCost,
           totalCost: detail.quantity * Number(detail.unitCost),
-          remainingQuantity: updatedStock.remainingQuantity,
-          processingStatus: updatedStock.status,
+          remainingQuantity: source.remainingQuantity,
+          processingStatus: 'ACTIVE',
         });
       }
 
@@ -590,11 +552,156 @@ export class InventoryDisposalRepository {
         evidenceImageUrl: input.evidenceImageUrl ?? null,
         note: input.note ?? null,
         totalAmount,
-        processingStatus: 'completed',
+        processingStatus: 'pending',
         createdAt: ticket.createdAt,
         updatedAt: ticket.updatedAt,
         details: insertedDetails,
       };
     });
+  }
+
+  async approveTicket(
+    id: number,
+    employeeId: number | null,
+    branchId?: number,
+  ) {
+    await this.database.transaction(async database => {
+      const ticketResult = await database.query(
+        `SELECT branch_id AS "branchId",
+                inventory_scope AS "inventoryScope",
+                processing_status AS "processingStatus"
+           FROM inventory_disposal_ticket
+          WHERE ticket_id = $1
+            AND ($2::int IS NULL OR branch_id = $2)
+          FOR UPDATE`,
+        [id, branchId ?? null],
+      );
+      const ticket = ticketResult.rows[0];
+      if (!ticket) throw new NotFoundException('Disposal ticket not found');
+      if (ticket.processingStatus !== 'pending') {
+        throw new BadRequestException('Chỉ có thể duyệt phiếu hao hụt đang chờ duyệt.');
+      }
+
+      if (ticket.inventoryScope === 'BRANCH') {
+        const detailResult = await database.query(
+          `SELECT detail.batch_id AS "batchId", detail.quantity
+             FROM inventory_disposal_detail detail
+            WHERE detail.ticket_id = $1
+              AND detail.counter_id IS NULL
+            ORDER BY detail.batch_id`,
+          [id],
+        );
+        if (detailResult.rows.length === 0) {
+          throw new BadRequestException('Phiếu hao hụt không có chi tiết hợp lệ.');
+        }
+        const batchIds = detailResult.rows.map(detail => Number(detail.batchId));
+        if (new Set(batchIds).size !== batchIds.length) {
+          throw new BadRequestException('Phiếu hao hụt có lô bị trùng.');
+        }
+        const lockedResult = await database.query(
+          `SELECT batch.batch_id AS "batchId"
+             FROM inventory_batch batch
+            WHERE batch.batch_id = ANY($1::int[])
+              AND batch.branch_id = $2
+              AND batch.deleted_at IS NULL
+            ORDER BY batch.batch_id
+            FOR UPDATE`,
+          [batchIds, ticket.branchId],
+        );
+        if (lockedResult.rows.length !== detailResult.rows.length) {
+          throw new BadRequestException('Một hoặc nhiều lô không còn thuộc chi nhánh này.');
+        }
+        for (const detail of detailResult.rows) {
+          const updateResult = await database.query(
+            `UPDATE inventory_batch
+                SET remaining_quantity = remaining_quantity - $2,
+                    processing_status = CASE
+                      WHEN remaining_quantity - $2 = 0 THEN 'disposed'
+                      WHEN expiry_date < CURRENT_DATE THEN 'expired'
+                      ELSE 'active'
+                    END
+              WHERE batch_id = $1
+                AND branch_id = $3
+                AND deleted_at IS NULL
+                AND remaining_quantity >= $2
+            RETURNING batch_id`,
+            [detail.batchId, detail.quantity, ticket.branchId],
+          );
+          if (updateResult.rows.length !== 1) {
+            throw new BadRequestException(
+              `Không đủ tồn kho chi nhánh cho lô ${detail.batchId}.`,
+            );
+          }
+        }
+      } else if (ticket.inventoryScope === 'COUNTER') {
+        const detailResult = await database.query(
+          `SELECT detail.counter_id AS "counterId", detail.quantity
+             FROM inventory_disposal_detail detail
+            WHERE detail.ticket_id = $1
+              AND detail.counter_id IS NOT NULL
+            ORDER BY detail.counter_id`,
+          [id],
+        );
+        if (detailResult.rows.length === 0) {
+          throw new BadRequestException('Phiếu hao hụt không có chi tiết hợp lệ.');
+        }
+        const counterIds = detailResult.rows.map(detail => Number(detail.counterId));
+        if (new Set(counterIds).size !== counterIds.length) {
+          throw new BadRequestException('Phiếu hao hụt có lô quầy bị trùng.');
+        }
+        const lockedResult = await database.query(
+          `SELECT counter_id
+             FROM counter_inventory
+            WHERE counter_id = ANY($1::int[])
+              AND branch_id = $2
+              AND status = 'ACTIVE'
+              AND remaining_quantity > 0
+            ORDER BY counter_id
+            FOR UPDATE`,
+          [counterIds, ticket.branchId],
+        );
+        if (lockedResult.rows.length !== detailResult.rows.length) {
+          throw new BadRequestException('Một hoặc nhiều lô quầy không còn khả dụng.');
+        }
+        for (const detail of detailResult.rows) {
+          const updateResult = await database.query(
+            `UPDATE counter_inventory
+                SET remaining_quantity = remaining_quantity - $2,
+                    status = CASE
+                      WHEN remaining_quantity - $2 = 0 THEN 'DISPOSED'
+                      ELSE 'ACTIVE'
+                    END
+              WHERE counter_id = $1
+                AND branch_id = $3
+                AND status = 'ACTIVE'
+                AND remaining_quantity >= $2
+            RETURNING counter_id`,
+            [detail.counterId, detail.quantity, ticket.branchId],
+          );
+          if (updateResult.rows.length !== 1) {
+            throw new BadRequestException(
+              `Không đủ tồn kho quầy cho lô ${detail.counterId}.`,
+            );
+          }
+        }
+      } else {
+        throw new BadRequestException('Phạm vi tồn kho của phiếu không hợp lệ.');
+      }
+
+      const updateTicketResult = await database.query(
+        `UPDATE inventory_disposal_ticket
+            SET processing_status = 'completed',
+                confirmed_by_id = $2,
+                updated_at = CURRENT_TIMESTAMP
+          WHERE ticket_id = $1
+            AND processing_status = 'pending'
+        RETURNING ticket_id`,
+        [id, employeeId],
+      );
+      if (updateTicketResult.rows.length !== 1) {
+        throw new BadRequestException('Không thể hoàn tất duyệt phiếu hao hụt.');
+      }
+    });
+    return this.getTicketById(id, branchId);
   }
 }

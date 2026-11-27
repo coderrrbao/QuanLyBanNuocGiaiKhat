@@ -21,13 +21,11 @@ export class UsersController {
   }
 
   @Patch('audit/logs/:id/status')
-  @Authorize('ADMIN', 'MANAGER')
+  @Authorize('ADMIN')
   updateAuditLogStatus(
     @Param('id', ParseIntPipe) id: number,
     @Body() body: { status: 'VERIFIED' | 'SUSPICIOUS' | 'LOCKED'; employeeId?: number },
-    @Req() request: AuthenticatedRequest,
   ) {
-    const identity = getAdminIdentity(request);
     if (!['VERIFIED', 'SUSPICIOUS', 'LOCKED'].includes(body.status)) {
       throw new BadRequestException('Trạng thái nhật ký không hợp lệ.');
     }

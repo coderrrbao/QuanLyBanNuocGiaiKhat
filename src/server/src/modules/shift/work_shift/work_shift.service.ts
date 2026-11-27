@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { CloseWorkShiftDto } from './dto/close-work-shift.dto.js';
 import type { OpenWorkShiftDto } from './dto/open-work-shift.dto.js';
+import type { ResolveWorkShiftDifferenceDto } from './dto/resolve-work-shift-difference.dto.js';
 import type { WorkShiftQueryDto } from './dto/work-shift-query.dto.js';
 import { ShiftWorkRepository } from './work_shift.repository.js';
 
@@ -40,7 +41,7 @@ export class ShiftWorkService {
 
   resolveDifference(
     id: number,
-    differenceStatus: 'NONE' | 'deductSalary' | 'storeExpense' | 'refundCustomer',
+    differenceStatus: ResolveWorkShiftDifferenceDto['differenceStatus'],
     branchId?: number | null,
   ) {
     return this.repository.resolveDifference(id, differenceStatus, branchId);

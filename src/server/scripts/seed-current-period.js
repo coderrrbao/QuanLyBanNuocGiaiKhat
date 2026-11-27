@@ -137,13 +137,13 @@ async function seedCurrentPeriod() {
 
     const invoiceSeeds = [
       [`INV-DA-${dateCode}-001`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'CASH', 100000, 'paid', null],
-      [`INV-DA-${dateCode}-002`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'bankTransfer', 0, 'paid', null],
-      [`INV-DA-${dateCode}-003`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'WALLET', 0, 'paid', null],
-      [`INV-DA-${dateCode}-004`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'SPLIT', 0, 'paid', null],
+      [`INV-DA-${dateCode}-002`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'CASH', 0, 'paid', null],
+      [`INV-DA-${dateCode}-003`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'CASH', 100000, 'paid', null],
+      [`INV-DA-${dateCode}-004`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'CASH', 100000, 'paid', null],
       [`INV-DA-${dateCode}-005`, 'CN-DITAN', 'NV-POS-DA-01', daShiftId, 'CASH', 100000, 'paid', null],
       [`INV-Q5-${dateCode}-001`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'CASH', 100000, 'paid', null],
-      [`INV-Q5-${dateCode}-002`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'bankTransfer', 0, 'paid', null],
-      [`INV-Q5-${dateCode}-003`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'WALLET', 0, 'paid', null],
+      [`INV-Q5-${dateCode}-002`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'CASH', 0, 'paid', null],
+      [`INV-Q5-${dateCode}-003`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'CASH', 100000, 'paid', null],
       [`INV-Q5-${dateCode}-004`, 'CN-Q5', 'NV-CASHIER-Q5-01', q5Shift.shiftId, 'CASH', 0, 'cancelled', 'Khách đổi ý trước khi pha chế'],
     ];
     const invoicePlaceholders = invoiceSeeds.map((_, index) => {
@@ -340,11 +340,10 @@ async function seedCurrentPeriod() {
 
     await client.query(
       `INSERT INTO shift_attendance_log (
-         branch_id, shift_id, employee_id, action_type, verified_status,
-         confidence_score, liveness_passed, created_at
+         branch_id, shift_id, employee_id, action_type, created_at
        )
        SELECT work.branch_id, work.shift_id, work.employee_id, 'openShift',
-              'SUCCESS', 97.5, TRUE, work.open_time
+              work.open_time
          FROM work_shift work
         WHERE work.shift_id = ANY($1::int[])
           AND NOT EXISTS (

@@ -5,6 +5,7 @@ import { CreateMembershipTierDto, UpdateMembershipTierDto } from './membership-t
 import { MembershipTierService } from './membership-tier.service.js';
 
 @Controller('membership-tiers')
+@Authorize('ADMIN')
 export class MembershipTiersController {
   constructor(private readonly service: MembershipTierService) {}
 

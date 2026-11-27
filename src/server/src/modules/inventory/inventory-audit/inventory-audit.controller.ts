@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Param,
+  Patch,
   ParseIntPipe,
   Post,
   Query,
@@ -29,7 +30,7 @@ export class InventoryAuditController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    if (identity.roleCode === 'MANAGER') return this.auditService.findTickets(identity.branchId ?? undefined);
+    if (identity.roleCode === 'MANAGER') return this.auditService.findTickets(identity.branchId);
     if (branchId === undefined) return this.auditService.findTickets();
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
@@ -39,8 +40,15 @@ export class InventoryAuditController {
   }
 
   @Get(':id')
-  getTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.auditService.getTicketById(id);
+  getTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.auditService.getTicketById(
+      id,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
   }
 
   @Post()
@@ -48,8 +56,28 @@ export class InventoryAuditController {
     @Body() input: CreateAuditTicketDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    const { employeeId } = getAdminIdentity(request);
-    return this.auditService.createTicket(input, employeeId);
+    const identity = getAdminIdentity(request);
+    const scopedInput = identity.roleCode === 'MANAGER'
+      ? { ...input, branchId: identity.branchId }
+      : input;
+    return this.auditService.createTicket(scopedInput, identity.employeeId);
+  }
+
+  @Patch(':id')
+  updateTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() input: CreateAuditTicketDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    const scopedInput = identity.roleCode === 'MANAGER'
+      ? { ...input, branchId: identity.branchId }
+      : input;
+    return this.auditService.updateTicket(
+      id,
+      scopedInput,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
   }
 
   @Post(':id/confirm')
@@ -58,7 +86,24 @@ export class InventoryAuditController {
     @Body() input: ConfirmAuditTicketDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    const { employeeId } = getAdminIdentity(request);
-    return this.auditService.confirmTicket(id, employeeId, input.note);
+    const identity = getAdminIdentity(request);
+    return this.auditService.confirmTicket(
+      id,
+      identity.employeeId,
+      input.note,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
+  }
+
+  @Post(':id/cancel')
+  cancelTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.auditService.cancelTicket(
+      id,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
   }
 }

@@ -17,6 +17,10 @@ export class AuthController {
   @Post('pos/login')
   @HttpCode(200)
   loginPos(@Body() body: PosLoginDto, @Req() request: Request) {
-    return this.authService.loginPos(body, request.ip ?? request.socket.remoteAddress ?? 'unknown');
+    return this.authService.loginPos(
+      body,
+      request.ip ?? request.socket.remoteAddress ?? 'unknown',
+      request.get('x-branch-code') ?? '',
+    );
   }
 }

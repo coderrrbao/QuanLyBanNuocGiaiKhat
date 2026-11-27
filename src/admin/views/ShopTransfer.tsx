@@ -43,6 +43,7 @@ interface Props {
   branchId: number
   branchName?: string
   onAudit?: () => void
+  readOnly?: boolean
 }
 
 function itemKey(type: ItemType, id: number) {
@@ -81,7 +82,7 @@ function mapCounterLog(record: CounterInventoryBatchRecord): CounterExportLog {
   }
 }
 
-export default function ShopStock({ branchId, branchName = '', onAudit }: Props) {
+export default function ShopStock({ branchId, branchName = '', onAudit, readOnly = false }: Props) {
   // 1. Tab Khu vực Kho (Kho Cửa Hàng vs Kho Quầy vs Nhật Ký Xuất Nội Bộ)
   const [locationTab, setLocationTab] = useState<StorageLocation>('backStorage')
   
@@ -252,13 +253,15 @@ export default function ShopStock({ branchId, branchName = '', onAudit }: Props)
               📋 Kiểm Kê Chi Nhánh
             </button>
           )}
-          <button
-            disabled={loading || firstAvailableItem === null}
-            onClick={() => firstAvailableItem && openExportModal(firstAvailableItem)}
-            style={{ padding: '8px 14px', fontSize: 12.5, border: 'none', borderRadius: 6, background: '#00a884', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, boxShadow: '0 2px 4px rgba(0,168,132,0.2)' }}
-          >
-            ⚡ Xuất Hàng Ra Quầy Bar
-          </button>
+          {!readOnly && (
+            <button
+              disabled={loading || firstAvailableItem === null}
+              onClick={() => firstAvailableItem && openExportModal(firstAvailableItem)}
+              style={{ padding: '8px 14px', fontSize: 12.5, border: 'none', borderRadius: 6, background: '#00a884', color: '#fff', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, boxShadow: '0 2px 4px rgba(0,168,132,0.2)' }}
+            >
+              ⚡ Xuất Hàng Ra Quầy Bar
+            </button>
+          )}
         </div>
       </div>
 
@@ -474,13 +477,15 @@ export default function ShopStock({ branchId, branchName = '', onAudit }: Props)
                         </span>
                       </td>
                       <td style={{ padding: '10px 14px', textAlign: 'right' }}>
-                        <button
-                          disabled={loading || item.backStorageStock <= 0}
-                          onClick={() => openExportModal(item)}
-                          style={{ padding: '4px 10px', fontSize: 11.5, background: '#00a884', color: '#fff', border: 'none', borderRadius: 4, fontWeight: 600, cursor: 'pointer' }}
-                        >
-                          ⚡ Xuất Ra Quầy
-                        </button>
+                        {!readOnly && (
+                          <button
+                            disabled={loading || item.backStorageStock <= 0}
+                            onClick={() => openExportModal(item)}
+                            style={{ padding: '4px 10px', fontSize: 11.5, background: '#00a884', color: '#fff', border: 'none', borderRadius: 4, fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            ⚡ Xuất Ra Quầy
+                          </button>
+                        )}
                       </td>
                     </tr>
                   )
@@ -550,7 +555,7 @@ export default function ShopStock({ branchId, branchName = '', onAudit }: Props)
                         </span>
                       </td>
                       <td style={{ padding: '10px 14px', textAlign: 'right' }}>
-                        {isLowCounter && item.backStorageStock > 0 && (
+                        {!readOnly && isLowCounter && item.backStorageStock > 0 && (
                           <button
                             onClick={() => openExportModal(item)}
                             style={{ padding: '4px 9px', fontSize: 11.5, background: '#0284c7', color: '#fff', border: 'none', borderRadius: 4, fontWeight: 600, cursor: 'pointer' }}

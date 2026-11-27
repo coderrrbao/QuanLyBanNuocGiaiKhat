@@ -5,10 +5,12 @@ import { CreateProductDto, UpdateProductDto } from './product.dto.js';
 import { ProductService } from './product.service.js';
 
 @Controller('product')
+@Authorize('ADMIN')
 export class ProductsController {
   constructor(private readonly productService: ProductService) {}
 
   @Get()
+  @Authorize('ADMIN', 'STAFF')
   findAll() {
     return this.productService.findAll();
   }

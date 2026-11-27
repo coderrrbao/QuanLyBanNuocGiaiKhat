@@ -3,6 +3,7 @@ export const ADMIN_TOKEN_KEY = 'adminApiToken'
 export type AdminIdentity = {
   roleCode: 'ADMIN' | 'MANAGER'
   branchId: number | null
+  branchName: string | null
   employeeId: number | null
   displayName: string
 }
@@ -64,6 +65,7 @@ export const authStore = {
     return {
       roleCode,
       branchId: typeof payload.branchId === 'number' ? payload.branchId : null,
+      branchName: typeof payload.branchName === 'string' ? payload.branchName : null,
       employeeId: typeof payload.employeeId === 'number' ? payload.employeeId : null,
       displayName: typeof payload.displayName === 'string' ? payload.displayName : 'Admin',
     }

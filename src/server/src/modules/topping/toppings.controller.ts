@@ -5,6 +5,7 @@ import { CreateToppingDto, UpdateToppingDto } from './topping.dto.js';
 import { ToppingService } from './topping.service.js';
 
 @Controller('topping')
+@Authorize('ADMIN')
 export class ToppingsController {
   constructor(private readonly toppingService: ToppingService) {}
 
@@ -15,6 +16,7 @@ export class ToppingsController {
   }
 
   @Get()
+  @Authorize('ADMIN', 'STAFF')
   findAll() {
     return this.toppingService.findAll();
   }

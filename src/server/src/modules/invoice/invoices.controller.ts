@@ -61,7 +61,7 @@ export class InvoicesController {
   }
 
   @Get('shift/:shiftId')
-  @Authorize('ADMIN', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'STAFF')
   findForShift(@Param('shiftId', ParseIntPipe) shiftId: number, @Req() request: Request) {
     const identity = getPosIdentity(request);
     return this.invoiceService.findForShift(
@@ -73,7 +73,7 @@ export class InvoicesController {
   }
 
   @Get(':invoiceCode')
-  @Authorize('ADMIN', 'MANAGER', 'CASHIER', 'BARISTA')
+  @Authorize('ADMIN', 'MANAGER', 'STAFF')
   async findByCode(@Param('invoiceCode') invoiceCode: string, @Req() request: Request) {
     const authRequest = request as AuthenticatedRequest;
     const requestRole = authRequest.user && typeof authRequest.user === 'object'

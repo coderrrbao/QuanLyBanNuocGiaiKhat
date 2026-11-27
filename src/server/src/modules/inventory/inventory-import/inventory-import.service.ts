@@ -37,4 +37,19 @@ export class InventoryImportService {
       batches,
     );
   }
+
+  updateImportTicket(
+    id: number,
+    input: CreateImportTicketDto,
+    employeeId: number | null,
+  ) {
+    const importDate = input.importTime?.slice(0, 10)
+      ?? new Date().toISOString().slice(0, 10);
+    const batches = this.batchService.createBatches(input.batches, importDate);
+    return this.repository.updateImportTicket(id, input, employeeId, batches);
+  }
+
+  cancelImportTicket(id: number) {
+    return this.repository.cancelImportTicket(id);
+  }
 }

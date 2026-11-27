@@ -5,12 +5,16 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { DATABASE } from '../../../database/database.module.js';
-import type { DatabaseClient } from '../../../database/database.types.js';
+import type {
+  TransactionalDatabaseClient,
+} from '../../../database/database.types.js';
 import type { CreateTransferTicketDto } from './dto/create-transfer-ticket.dto.js';
 
 @Injectable()
 export class InventoryTransferRepository {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseClient) {}
+  constructor(
+    @Inject(DATABASE) private readonly database: TransactionalDatabaseClient,
+  ) {}
 
   async findTickets(branchId?: number) {
     const result = await this.database.query(
@@ -201,6 +205,185 @@ export class InventoryTransferRepository {
       );
     }
     return ticket;
+  }
+
+  async updateTicket(id: number, input: CreateTransferTicketDto) {
+    await this.database.transaction(async database => {
+      const ticketResult = await database.query(
+        `SELECT transfer_status AS "transferStatus"
+           FROM inventory_transfer_ticket
+          WHERE transfer_id = $1
+          FOR UPDATE`,
+        [id],
+      );
+      if (!ticketResult.rows[0]) {
+        throw new NotFoundException('Inventory transfer ticket not found');
+      }
+      if (ticketResult.rows[0].transferStatus !== 'pending') {
+        throw new BadRequestException(
+          'Chỉ có thể chỉnh sửa phiếu điều chuyển đang chờ xuất kho.',
+        );
+      }
+
+      const details = input.details.map(detail => ({
+        batchId: detail.batchId,
+        quantity: detail.quantity,
+      }));
+      const batchValidation = await database.query(
+        `WITH input_details AS (
+           SELECT (line.value ->> 'batchId')::int AS batch_id,
+                  (line.value ->> 'quantity')::numeric AS quantity
+             FROM jsonb_array_elements($2::jsonb) AS line(value)
+         ),
+         valid_context AS (
+           SELECT source.branch_id AS from_branch_id,
+                  destination.branch_id AS to_branch_id
+             FROM branch source
+             JOIN branch destination ON destination.branch_id = $3
+            WHERE source.branch_id = $4
+              AND source.deleted_at IS NULL
+              AND source.is_active = TRUE
+              AND destination.deleted_at IS NULL
+              AND destination.is_active = TRUE
+              AND source.branch_id <> destination.branch_id
+         ),
+         eligible_batches AS MATERIALIZED (
+           SELECT batch.batch_id
+             FROM inventory_batch batch
+             JOIN input_details detail ON detail.batch_id = batch.batch_id
+             CROSS JOIN valid_context context
+            WHERE batch.branch_id = context.from_branch_id
+              AND batch.deleted_at IS NULL
+              AND batch.processing_status = 'active'
+              AND batch.expiry_date >= CURRENT_DATE
+              AND batch.remaining_quantity >= detail.quantity
+            ORDER BY batch.batch_id
+            FOR UPDATE OF batch
+         )
+         SELECT (SELECT COUNT(*) FROM input_details) AS "lineCount",
+                (SELECT COUNT(*) FROM eligible_batches) AS "validLineCount",
+                EXISTS (SELECT 1 FROM valid_context) AS "validBranches"`,
+        [
+          id,
+          JSON.stringify(details),
+          input.toBranchId,
+          input.fromBranchId,
+        ],
+      );
+      const validation = batchValidation.rows[0];
+      if (
+        !validation
+        || validation.validBranches !== true
+        || Number(validation.lineCount) < 1
+        || Number(validation.lineCount) !== Number(validation.validLineCount)
+      ) {
+        throw new BadRequestException(
+          'Không thể cập nhật phiếu: chi nhánh hoặc một lô không hợp lệ, hết hạn hoặc không đủ tồn.',
+        );
+      }
+
+      await database.query(
+        `DELETE FROM inventory_transfer_detail WHERE transfer_id = $1`,
+        [id],
+      );
+      await database.query(
+        `INSERT INTO inventory_transfer_detail (transfer_id, batch_id, quantity)
+         SELECT $1, (line.value ->> 'batchId')::int,
+                (line.value ->> 'quantity')::numeric
+           FROM jsonb_array_elements($2::jsonb) AS line(value)`,
+        [id, JSON.stringify(details)],
+      );
+      await database.query(
+        `UPDATE inventory_transfer_ticket ticket
+            SET from_branch_id = $2,
+                to_branch_id = $3,
+                from_branch_name_snapshot = source.branch_name,
+                to_branch_name_snapshot = destination.branch_name,
+                note = NULLIF($4::text, ''),
+                updated_at = CURRENT_TIMESTAMP
+           FROM branch source, branch destination
+          WHERE ticket.transfer_id = $1
+            AND ticket.transfer_status = 'pending'
+            AND source.branch_id = $2
+            AND destination.branch_id = $3`,
+        [id, input.fromBranchId, input.toBranchId, input.note ?? null],
+      );
+    });
+    return this.getTicketById(id);
+  }
+
+  async cancelTicket(id: number) {
+    const result = await this.database.query(
+      `WITH target_ticket AS MATERIALIZED (
+         SELECT ticket.transfer_id, ticket.from_branch_id,
+                ticket.transfer_status
+           FROM inventory_transfer_ticket ticket
+          WHERE ticket.transfer_id = $1
+            AND ticket.transfer_status IN ('pending', 'inTransit')
+          FOR UPDATE
+       ),
+       locked_details AS MATERIALIZED (
+         SELECT detail.batch_id, detail.quantity,
+                batch.remaining_quantity, batch.expiry_date
+           FROM target_ticket ticket
+           JOIN inventory_transfer_detail detail
+             ON detail.transfer_id = ticket.transfer_id
+           JOIN inventory_batch batch
+             ON batch.batch_id = detail.batch_id
+            AND batch.branch_id = ticket.from_branch_id
+            AND batch.deleted_at IS NULL
+          ORDER BY batch.batch_id
+          FOR UPDATE OF batch
+       ),
+       detail_summary AS (
+         SELECT COUNT(detail.transfer_detail_id) AS line_count,
+                COUNT(locked.batch_id) AS valid_line_count
+           FROM target_ticket ticket
+           JOIN inventory_transfer_detail detail
+             ON detail.transfer_id = ticket.transfer_id
+           LEFT JOIN locked_details locked ON locked.batch_id = detail.batch_id
+       ),
+       eligible_ticket AS (
+         SELECT ticket.transfer_id, ticket.transfer_status
+           FROM target_ticket ticket
+           CROSS JOIN detail_summary summary
+          WHERE summary.line_count > 0
+            AND summary.line_count = summary.valid_line_count
+       ),
+       restored_batches AS (
+         UPDATE inventory_batch batch
+            SET remaining_quantity = batch.remaining_quantity + detail.quantity,
+                processing_status = CASE
+                  WHEN batch.expiry_date < CURRENT_DATE THEN 'expired'
+                  ELSE 'active'
+                END
+           FROM locked_details detail
+           JOIN eligible_ticket ticket ON ticket.transfer_status = 'inTransit'
+          WHERE batch.batch_id = detail.batch_id
+         RETURNING batch.batch_id
+       ),
+       cancelled_ticket AS (
+         UPDATE inventory_transfer_ticket ticket
+            SET transfer_status = 'cancelled',
+                updated_at = CURRENT_TIMESTAMP
+           FROM eligible_ticket eligible
+          WHERE ticket.transfer_id = eligible.transfer_id
+            AND (
+              eligible.transfer_status = 'pending'
+              OR (SELECT COUNT(*) FROM restored_batches) =
+                 (SELECT line_count FROM detail_summary)
+            )
+         RETURNING ticket.transfer_id
+       )
+       SELECT transfer_id AS "transferId" FROM cancelled_ticket`,
+      [id],
+    );
+    if (!result.rows[0]) {
+      throw new BadRequestException(
+        'Chỉ có thể hủy phiếu đang chờ xuất hoặc đang vận chuyển; tồn kho nguồn phải khôi phục được.',
+      );
+    }
+    return this.getTicketById(id);
   }
 
   async dispatchTicket(id: number) {

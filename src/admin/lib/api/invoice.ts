@@ -12,7 +12,7 @@ export type AdminInvoiceRecord = {
   totalAmount: number | string
   discountAmount: number | string
   finalAmount: number | string
-  paymentMethod: 'CASH' | 'bankTransfer' | 'WALLET' | 'SPLIT'
+  paymentMethod: 'CASH' | 'bankTransfer' | 'SPLIT'
   cashReceived: number | string
   changeAmount: number | string
   cancelReason: string | null
