@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTickets } from '../lib/api'
 import type { Store } from '../data/mockData'
 import type { InventoryBatchRecord } from '../lib/api/inventory'
@@ -15,6 +16,7 @@ function formatDateTime(value: string) {
 }
 
 export default function Inventory({ storeId, storeName }: { storeId?: number; storeName?: string }) {
+  const showToast = useToast()
   const isHQMode = storeId === undefined
   const [branches, setBranches] = useState<Store[]>([])
   const [tickets, setTickets] = useState<AuditTicket[]>([])
@@ -177,7 +179,7 @@ export default function Inventory({ storeId, storeName }: { storeId?: number; st
       setSelectedBatches({})
       setNote('')
       await reloadTickets()
-      window.alert(`Đã lưu bản nháp ${ticket.ticketCode}.`)
+      showToast(`Đã lưu bản nháp ${ticket.ticketCode}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu kiểm kê.')
     } finally {

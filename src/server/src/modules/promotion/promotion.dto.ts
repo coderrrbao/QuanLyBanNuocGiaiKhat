@@ -1,5 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
@@ -11,6 +13,7 @@ import {
   MinLength,
   Validate,
   ValidateIf,
+  ValidateNested,
   ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -147,4 +150,32 @@ export class UpdatePromotionDto {
   @IsString()
   @Matches(datePattern)
   endDate?: string;
+}
+
+export class PosVoucherProductDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  productId!: number;
+}
+
+export class PosVoucherQueryDto {
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  customerId!: number;
+
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => PosVoucherProductDto)
+  items: PosVoucherProductDto[] = [];
+}
+
+export class PosVoucherValidationDto extends PosVoucherQueryDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  voucherCode!: string;
 }

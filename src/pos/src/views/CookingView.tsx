@@ -5,6 +5,7 @@ import {
   type SemiProductBatchDetails,
   type SemiProductCatalogItem,
 } from '../lib/api'
+import { useToast } from '../components/ToastProvider'
 
 interface Props { onBack: () => void }
 
@@ -30,13 +31,13 @@ function isUnexpired(batch: SemiProductBatch) {
 }
 
 export default function CookingView({ onBack }: Props) {
+  const showToast = useToast()
   const [catalog, setCatalog] = useState<SemiProductCatalogItem[]>([])
   const [batches, setBatches] = useState<SemiProductBatch[]>([])
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null)
   const [batchCount, setBatchCount] = useState('1')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [selectedBatch, setSelectedBatch] = useState<SemiProductBatchDetails | null>(null)
@@ -58,6 +59,23 @@ export default function CookingView({ onBack }: Props) {
     setBatches(batchRows)
   }, [])
 
+  const reportError = useCallback((reason: unknown, fallback: string) => {
+    const message = reason instanceof Error ? reason.message : fallback
+    setError(message)
+    showToast(message, 'error')
+  }, [showToast])
+
+  const reloadAfterMutation = useCallback(async (operation: string) => {
+    try {
+      await reload()
+    } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : 'Lỗi không xác định.'
+      const message = `${operation} đã hoàn tất nhưng không tải lại được danh sách: ${detail}`
+      setError(message)
+      showToast(message, 'error')
+    }
+  }, [reload, showToast])
+
   useEffect(() => {
     let active = true
     Promise.all([semiProduct.getCatalog(), semiProduct.findAll()])
@@ -68,11 +86,11 @@ export default function CookingView({ onBack }: Props) {
         setSelectedProductId(current => current ?? catalogRows[0]?.semiProductId ?? null)
       })
       .catch(reason => {
-        if (active) setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu mẻ bán thành phẩm.')
+        if (active) reportError(reason, 'Không tải được dữ liệu mẻ bán thành phẩm.')
       })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [])
+  }, [reportError])
 
   const selectedProduct = useMemo(
     () => catalog.find(item => item.semiProductId === selectedProductId) ?? null,
@@ -93,7 +111,6 @@ export default function CookingView({ onBack }: Props) {
 
   const handleCreate = async () => {
     setError('')
-    setSuccess('')
     if (!selectedProduct || !selectedProduct.recipeId) {
       setError('Chọn bán thành phẩm có công thức đang hoạt động.')
       return
@@ -110,11 +127,11 @@ export default function CookingView({ onBack }: Props) {
         batchCount: count,
         note: note.trim() || undefined,
       })
-      setSuccess(`Đã tạo mẻ ${created.batchCode}; nguyên liệu kho quầy đã được trừ theo FEFO.`)
+      showToast(`Đã tạo mẻ ${created.batchCode}; nguyên liệu kho quầy đã được trừ theo FEFO.`)
       setNote('')
-      await reload()
+      await reloadAfterMutation(`Mẻ ${created.batchCode}`)
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể tạo mẻ bán thành phẩm.')
+      reportError(reason, 'Không thể tạo mẻ bán thành phẩm.')
     } finally {
       setSaving(false)
     }
@@ -125,14 +142,13 @@ export default function CookingView({ onBack }: Props) {
     try {
       setSelectedBatch(await semiProduct.findById(batchId))
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không tải được chi tiết mẻ.')
+      reportError(reason, 'Không tải được chi tiết mẻ.')
     }
   }
 
   const saveEdit = async () => {
     if (!editingBatch) return
     setError('')
-    setSuccess('')
     try {
       setSaving(true)
       await semiProduct.update(editingBatch.batchId, {
@@ -140,10 +156,10 @@ export default function CookingView({ onBack }: Props) {
         note: editNote,
       })
       setEditingBatch(null)
-      setSuccess('Đã cập nhật mẻ; lô tiêu hao cũ được hoàn nguyên và nguyên liệu mới đã được trừ.')
-      await reload()
+      showToast('Đã cập nhật mẻ; lô tiêu hao cũ được hoàn nguyên và nguyên liệu mới đã được trừ.')
+      await reloadAfterMutation('Cập nhật mẻ')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật mẻ.')
+      reportError(reason, 'Không thể cập nhật mẻ.')
     } finally {
       setSaving(false)
     }
@@ -152,7 +168,6 @@ export default function CookingView({ onBack }: Props) {
   const saveRemaining = async () => {
     if (!remainingBatch) return
     setError('')
-    setSuccess('')
     try {
       setSaving(true)
       await semiProduct.updateRemaining(remainingBatch.batchId, {
@@ -160,10 +175,10 @@ export default function CookingView({ onBack }: Props) {
         reason: remainingReason.trim(),
       })
       setRemainingBatch(null)
-      setSuccess('Đã cập nhật số lượng còn lại.')
-      await reload()
+      showToast('Đã cập nhật số lượng còn lại.')
+      await reloadAfterMutation('Cập nhật số lượng tồn')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật số lượng còn lại.')
+      reportError(reason, 'Không thể cập nhật số lượng còn lại.')
     } finally {
       setSaving(false)
     }
@@ -172,21 +187,20 @@ export default function CookingView({ onBack }: Props) {
   const saveDisposition = async () => {
     if (!batchAction) return
     setError('')
-    setSuccess('')
     try {
       setSaving(true)
       await semiProduct.dispose(batchAction.batch.batchId, {
         disposition: batchAction.disposition,
         reason: actionReason.trim(),
       })
-      setSuccess(batchAction.disposition === 'CANCEL'
+      showToast(batchAction.disposition === 'CANCEL'
         ? 'Đã hủy mẻ ghi nhầm và hoàn nguyên nguyên liệu.'
         : 'Đã ghi nhận phần BTP hư hỏng/hao hụt.')
       setBatchAction(null)
       setActionReason('')
-      await reload()
+      await reloadAfterMutation('Xử lý mẻ')
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể xử lý mẻ.')
+      reportError(reason, 'Không thể xử lý mẻ.')
     } finally {
       setSaving(false)
     }
@@ -205,7 +219,7 @@ export default function CookingView({ onBack }: Props) {
           <p className="text-xs" style={{ color: '#94A3B8' }}>Trừ kho quầy theo công thức · Theo dõi hạn sử dụng</p>
         </div>
         <div className="flex-1" />
-        <button onClick={() => void reload().catch(reason => setError(reason instanceof Error ? reason.message : 'Không tải lại được dữ liệu.'))}
+        <button onClick={() => void reload().catch(reason => reportError(reason, 'Không tải lại được dữ liệu.'))}
           className="rounded-xl px-4 py-2 text-sm font-bold"
           style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: '#CBD5E1' }}>
           Tải lại
@@ -213,7 +227,6 @@ export default function CookingView({ onBack }: Props) {
       </header>
 
       {error && <p role="alert" className="px-6 pt-3 text-sm font-semibold" style={{ color: '#F87171' }}>{error}</p>}
-      {success && <p role="status" className="px-6 pt-3 text-sm font-semibold" style={{ color: '#10B981' }}>{success}</p>}
 
       <main className="flex-1 overflow-auto p-5">
         <section className="mb-5 grid gap-5 rounded-2xl p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)]"
@@ -277,7 +290,9 @@ export default function CookingView({ onBack }: Props) {
                       {component.isOptional ? ' (tùy chọn)' : ''}
                     </span>
                     <span className="font-mono-data font-bold">
-                      {amount(component.required)} {component.componentUnit}
+                      {component.isOptional
+                        ? 'Không trừ kho'
+                        : `${amount(component.required)} ${component.componentUnit}`}
                     </span>
                   </div>
                 ))}

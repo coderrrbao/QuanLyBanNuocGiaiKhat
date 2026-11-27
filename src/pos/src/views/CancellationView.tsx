@@ -4,6 +4,7 @@ import type {
   CounterDisposalTicketRecord,
   CounterInventoryBatchRecord,
 } from '../lib/api/inventory'
+import { useToast } from '../components/ToastProvider'
 
 interface Props { onBack: () => void }
 
@@ -24,6 +25,7 @@ function activeBatches(batches: CounterInventoryBatchRecord[]) {
 }
 
 export default function CancellationView({ onBack }: Props) {
+  const showToast = useToast()
   const [batches, setBatches] = useState<CounterInventoryBatchRecord[]>([])
   const [tickets, setTickets] = useState<CounterDisposalTicketRecord[]>([])
   const [details, setDetails] = useState<DisposalDetail[]>([])
@@ -34,7 +36,6 @@ export default function CancellationView({ onBack }: Props) {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   const availableBatches = useMemo(() => activeBatches(batches), [batches])
   const selectedBatch = availableBatches.find(batch => batch.counterId === Number(selectedCounterId))
@@ -51,7 +52,9 @@ export default function CancellationView({ onBack }: Props) {
       setTickets(ticketRecords.filter(ticket => ticket.inventoryScope === 'COUNTER'))
       setError('')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không tải được dữ liệu hao hụt kho quầy.')
+      const message = cause instanceof Error ? cause.message : 'Không tải được dữ liệu hao hụt kho quầy.'
+      setError(message)
+      showToast(message, 'error')
     } finally {
       setLoading(false)
     }
@@ -117,7 +120,6 @@ export default function CancellationView({ onBack }: Props) {
 
     setSubmitting(true)
     setError('')
-    setSuccess('')
     try {
       const result = await inventory.createDisposalTicket({
         reason: reason === 'Khác' && note.trim() ? note.trim() : reason,
@@ -128,17 +130,21 @@ export default function CancellationView({ onBack }: Props) {
       setTickets(current => [result, ...current.filter(ticket => ticket.ticketId !== result.ticketId)])
       setDetails([])
       setNote('')
-      setSuccess(`Đã tạo phiếu ${result.ticketCode}; tồn kho quầy sẽ được trừ sau khi Quản lý/Admin duyệt.`)
+      showToast(`Đã tạo phiếu ${result.ticketCode}; tồn kho quầy sẽ được trừ sau khi Quản lý/Admin duyệt.`)
 
       try {
         setBatches(await inventory.findBatches())
       } catch (cause) {
-        setError(cause instanceof Error
+        const message = cause instanceof Error
           ? `Phiếu đã được tạo nhưng không tải lại được tồn kho: ${cause.message}`
-          : 'Phiếu đã được tạo nhưng không tải lại được tồn kho.')
+          : 'Phiếu đã được tạo nhưng không tải lại được tồn kho.'
+        setError(message)
+        showToast(message, 'error')
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Không thể tạo phiếu hao hụt kho quầy.')
+      const message = cause instanceof Error ? cause.message : 'Không thể tạo phiếu hao hụt kho quầy.'
+      setError(message)
+      showToast(message, 'error')
     } finally {
       setSubmitting(false)
     }
@@ -180,7 +186,6 @@ export default function CancellationView({ onBack }: Props) {
             </p>
 
             {error && <p role="alert" className="mt-4 text-sm font-semibold" style={{ color: '#F87171' }}>{error}</p>}
-            {success && <p role="status" className="mt-4 text-sm font-semibold" style={{ color: '#34D399' }}>{success}</p>}
 
             <div className="mt-5 grid gap-3 sm:grid-cols-[minmax(0,1fr)_140px_auto]">
               <label className="text-xs font-bold" style={{ color: '#94A3B8' }}>

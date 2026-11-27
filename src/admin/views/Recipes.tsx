@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { apiRequest } from '../lib/api/client'
 import { ingredient as ingredientApi, product as productApi } from '../lib/api'
 import { productSizes, recipeDetails, recipes as recipeApi, semiProducts } from '../lib/api/resource'
@@ -174,6 +175,7 @@ const initialDrinks: DrinkRecipe[] = [
 ]
 
 export default function Recipes() {
+  const showToast = useToast()
   const [activeTab, setActiveTab] = useState<'drinks' | 'semi'>('drinks')
   const [selectedCategory, setSelectedCategory] = useState('all')
   const [searchTerm, setSearchTerm] = useState('')
@@ -552,7 +554,7 @@ export default function Recipes() {
               }
               const productWithoutRecipe = drinkRecipes.find(drink => !drink.recipeId)
               if (!productWithoutRecipe) {
-                window.alert('Hãy tạo sản phẩm dạng pha chế trong Thực đơn trước khi lập công thức.')
+                showToast('Hãy tạo sản phẩm dạng pha chế trong Thực đơn trước khi lập công thức.', 'info')
                 return
               }
               setEditingDrink({ ...productWithoutRecipe, items: [] })

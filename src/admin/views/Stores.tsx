@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import type { Store } from '../data/mockData'
 import { branch } from '../lib/api'
 
@@ -22,6 +23,7 @@ const defaultForm: StoreFormEntity = {
 }
 
 export default function Stores() {
+  const showToast = useToast()
   const [list, setList] = useState<Store[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -83,7 +85,7 @@ export default function Stores() {
     const { data, mode, id } = modal
 
     if (!data.storeCode.trim() || !data.name.trim()) {
-      alert('Vui lòng điền mã cơ sở và tên cơ sở!')
+      showToast('Vui lòng điền mã cơ sở và tên cơ sở!', 'error')
       return
     }
 

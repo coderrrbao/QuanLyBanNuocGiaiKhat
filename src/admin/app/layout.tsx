@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import { ToastProvider } from '../components/ToastProvider'
 import '../index.css'
 
 export const metadata: Metadata = {
@@ -10,7 +11,9 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="vi">
       <body>
-        <div id="root">{children}</div>
+        <ToastProvider>
+          <div id="root">{children}</div>
+        </ToastProvider>
       </body>
     </html>
   )

@@ -93,13 +93,6 @@ export class ShiftScheduleRepository {
               SELECT 1
                 FROM shift_schedule existing
                WHERE existing.employee_id = employee.employee_id
-                 AND existing.work_date = $4::date
-                 AND existing.shift_name = $5
-            )
-            AND NOT EXISTS (
-              SELECT 1
-                FROM shift_schedule existing
-               WHERE existing.employee_id = employee.employee_id
                  AND existing.schedule_status <> 'cancelled'
                  AND (existing.work_date + existing.start_time) <
                      ($4::date + $8::time
@@ -195,14 +188,6 @@ export class ShiftScheduleRepository {
             AND employee.deleted_at IS NULL
           WHERE COALESCE($7::time, current.start_time) <>
                 COALESCE($8::time, current.end_time)
-            AND NOT EXISTS (
-              SELECT 1
-                FROM shift_schedule existing
-               WHERE existing.schedule_id <> current.schedule_id
-                 AND existing.employee_id = employee.employee_id
-                 AND existing.work_date = COALESCE($4::date, current.work_date)
-                 AND existing.shift_name = COALESCE($5::varchar, current.shift_name)
-            )
             AND (
               COALESCE($9::varchar, current.schedule_status) = 'cancelled'
               OR NOT EXISTS (

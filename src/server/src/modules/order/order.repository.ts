@@ -142,6 +142,9 @@ export class OrderRepository {
     const customer = input.customerId === undefined
       ? undefined
       : await this.getCustomer(database, input.customerId);
+    if (input.voucherCode && !customer) {
+      throw new BadRequestException('Cần chọn khách hàng để sử dụng voucher.');
+    }
     const voucher = input.voucherCode
       ? await this.getVoucher(database, input.voucherCode, input.branchId)
       : undefined;

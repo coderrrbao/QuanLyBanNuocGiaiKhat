@@ -16,13 +16,38 @@ import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { CodeParamsDto } from '../../common/dto/code-params.dto.js';
 import { VoucherParamsDto } from '../../common/dto/voucher-params.dto.js';
 import { getPosIdentity } from '../../common/pos-identity.js';
-import { CreatePromotionDto, UpdatePromotionDto } from './promotion.dto.js';
+import {
+  CreatePromotionDto,
+  PosVoucherQueryDto,
+  PosVoucherValidationDto,
+  UpdatePromotionDto,
+} from './promotion.dto.js';
 import { PromotionService } from './promotion.service.js';
 
 @Controller('promotion')
 @Authorize('ADMIN')
 export class PromotionsController {
   constructor(private readonly promotionService: PromotionService) {}
+
+  @Post('pos-vouchers/eligible')
+  @Authorize('ADMIN', 'STAFF')
+  findPosEligibleVouchers(@Body() body: PosVoucherQueryDto, @Req() request: Request) {
+    const identity = getPosIdentity(request);
+    if (identity.branchId === null) {
+      throw new BadRequestException('Không xác định được chi nhánh cho máy POS.');
+    }
+    return this.promotionService.findPosEligibleVouchers(body, identity.branchId);
+  }
+
+  @Post('pos-vouchers/validate')
+  @Authorize('ADMIN', 'STAFF')
+  validatePosVoucher(@Body() body: PosVoucherValidationDto, @Req() request: Request) {
+    const identity = getPosIdentity(request);
+    if (identity.branchId === null) {
+      throw new BadRequestException('Không xác định được chi nhánh cho máy POS.');
+    }
+    return this.promotionService.validatePosVoucher(body, identity.branchId);
+  }
 
   @Post()
   @Authorize('ADMIN')

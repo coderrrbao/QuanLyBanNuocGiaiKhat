@@ -11,6 +11,7 @@ import {
   type WorkShiftRecord,
 } from '../lib/api'
 import type { Store } from '../data/mockData'
+import { useToast } from '../components/ToastProvider'
 
 type Tab = 'shifts' | 'inventory' | 'waste' | 'audit' | 'logs'
 
@@ -24,6 +25,7 @@ export default function ChainMonitor({
   branchId?: number
   managerMode?: boolean
 }) {
+  const showToast = useToast()
   const [tab, setTab] = useState<Tab>('shifts')
   const [stockTab, setStockTab] = useState<'branch' | 'counter' | 'central'>('branch')
   const [branches, setBranches] = useState<Store[]>([])
@@ -40,6 +42,7 @@ export default function ChainMonitor({
   const [selectedShift, setSelectedShift] = useState<WorkShiftRecord | null>(null)
   const [actualCash, setActualCash] = useState('')
   const [differenceStatus, setDifferenceStatus] = useState<'storeExpense' | 'refundCustomer'>('storeExpense')
+  const [savingShift, setSavingShift] = useState(false)
 
   const identity = authStore.getIdentity()
   const effectiveBranchId = managerMode ? branchId : (branchFilter === 'ALL' ? undefined : Number(branchFilter))
@@ -117,16 +120,42 @@ export default function ChainMonitor({
   const abnormalLogs = logs.filter(item => item.riskLevel !== 'INFO').length
 
   const closeShift = async () => {
-    if (!selectedShift) return
+    if (!selectedShift || savingShift) return
+    const shiftId = selectedShift.shiftId
     const expected = Number(selectedShift.expectedCash)
-    await workShift.close(selectedShift.shiftId, actualCash === '' ? expected : Number(actualCash))
-    setSelectedShift(null)
-    await load()
+    setSavingShift(true)
+    setError('')
+    try {
+      await workShift.close(shiftId, actualCash === '' ? expected : Number(actualCash))
+      setSelectedShift(null)
+      setActualCash('')
+      showToast('Đã chốt ca và xác nhận tiền két.')
+      await load()
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Không thể chốt ca.'
+      setError(message)
+      showToast(message, 'error')
+    } finally {
+      setSavingShift(false)
+    }
   }
 
   const resolveShift = async (shift: WorkShiftRecord) => {
-    await workShift.resolveDifference(shift.shiftId, differenceStatus)
-    await load()
+    if (savingShift) return
+    setSavingShift(true)
+    setError('')
+    try {
+      await workShift.resolveDifference(shift.shiftId, differenceStatus)
+      setSelectedShift(null)
+      showToast('Đã xác nhận xử lý chênh lệch két tiền.')
+      await load()
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Không thể xử lý chênh lệch két tiền.'
+      setError(message)
+      showToast(message, 'error')
+    } finally {
+      setSavingShift(false)
+    }
   }
 
   const confirmAudit = async (ticketId: number) => {
@@ -350,8 +379,11 @@ export default function ChainMonitor({
               </label>
             )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="btn btn-secondary" onClick={() => setSelectedShift(null)}>Hủy</button>
-              <button className="btn btn-primary" onClick={() => void (selectedShift.shiftStatus === 'open' ? closeShift() : resolveShift(selectedShift))}>Xác nhận</button>
+              <button className="btn btn-secondary" disabled={savingShift} onClick={() => setSelectedShift(null)}>Hủy</button>
+              <button className="btn btn-primary" disabled={savingShift}
+                onClick={() => void (selectedShift.shiftStatus === 'open' ? closeShift() : resolveShift(selectedShift))}>
+                {savingShift ? 'Đang xử lý...' : 'Xác nhận'}
+              </button>
             </div>
           </div>
         </div>

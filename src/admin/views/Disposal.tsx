@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTickets } from '../lib/api'
 import type { Store } from '../data/mockData'
 import type { InventoryBatchRecord } from '../lib/api/inventory'
@@ -30,6 +31,7 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
   currentStoreName?: string
   isHQMode?: boolean
 }) {
+  const showToast = useToast()
   const [branches, setBranches] = useState<Store[]>([])
   const [tickets, setTickets] = useState<DisposalTicket[]>([])
   const [batches, setBatches] = useState<InventoryBatchRecord[]>([])
@@ -159,7 +161,7 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
       setNote('')
       setQuantities({})
       await Promise.all([reloadTickets(), reloadBatches()])
-      window.alert(`Đã tạo phiếu hủy ${ticket.ticketCode}.`)
+      showToast(`Đã tạo phiếu hủy ${ticket.ticketCode}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu hủy kho.')
     } finally {

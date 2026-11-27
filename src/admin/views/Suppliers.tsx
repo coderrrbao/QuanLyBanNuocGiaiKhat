@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { ingredient as ingredientApi, product as productApi, supplier as supplierApi, supplierItems } from '../lib/api'
 import type { IngredientRecord } from '../lib/api/ingredient'
 import type { ProductRecord } from '../lib/api/product'
@@ -66,6 +67,7 @@ function mapSupplierRecord(
 }
 
 export default function Suppliers() {
+  const showToast = useToast()
   const [suppliers, setSuppliers] = useState<SupplierEntity[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -170,7 +172,7 @@ export default function Suppliers() {
 
   const handleSaveGeneral = async () => {
     if (!generalForm.name.trim() || !generalForm.phone.trim()) {
-      alert('Vui lòng điền tên đối tác và số điện thoại liên hệ!')
+      showToast('Vui lòng điền tên đối tác và số điện thoại liên hệ!', 'error')
       return
     }
 
@@ -194,7 +196,7 @@ export default function Suppliers() {
         : previous.map(item => item.supplierId === saved.supplierId ? saved : item))
       setSelectedSupplier(saved)
       setIsCreating(false)
-      alert(isCreating ? 'Đã thêm nhà cung cấp.' : 'Đã cập nhật nhà cung cấp.')
+      showToast(isCreating ? 'Đã thêm nhà cung cấp.' : 'Đã cập nhật nhà cung cấp.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không lưu được nhà cung cấp.')
     } finally {
@@ -217,7 +219,7 @@ export default function Suppliers() {
 
   const handleAddItem = async () => {
     if (!selectedSupplier || isCreating) {
-      alert('Vui lòng lưu thông tin chung của nhà cung cấp trước khi gán mặt hàng!')
+      showToast('Vui lòng lưu thông tin chung của nhà cung cấp trước khi gán mặt hàng!', 'error')
       return
     }
     const selectedId = Number(newItem.selectedItemId)
@@ -228,7 +230,7 @@ export default function Suppliers() {
       ? productCatalog.find(item => item.productId === selectedId)
       : undefined
     if (!ingredient && !product) {
-      alert('Vui lòng chọn một mặt hàng có trong danh mục.')
+      showToast('Vui lòng chọn một mặt hàng có trong danh mục.', 'error')
       return
     }
 

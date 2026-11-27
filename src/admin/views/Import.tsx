@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, ingredient as ingredientApi, inventoryTickets, product as productApi, supplier as supplierApi } from '../lib/api'
 import type { Store } from '../data/mockData'
 import type { IngredientRecord } from '../lib/api/ingredient'
@@ -49,6 +50,7 @@ function newRow(): ImportFormRow {
 }
 
 export default function Import() {
+  const showToast = useToast()
   const [branches, setBranches] = useState<Store[]>([])
   const [ingredients, setIngredients] = useState<IngredientRecord[]>([])
   const [products, setProducts] = useState<ProductRecord[]>([])
@@ -197,7 +199,7 @@ export default function Import() {
       setNote('')
       setSupplierId('')
       await reloadTickets()
-      window.alert(editingTicket ? `Đã cập nhật phiếu nhập ${ticket.ticketCode}.` : `Đã tạo phiếu nhập ${ticket.ticketCode}.`)
+      showToast(editingTicket ? `Đã cập nhật phiếu nhập ${ticket.ticketCode}.` : `Đã tạo phiếu nhập ${ticket.ticketCode}.`)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu nhập kho.')
     } finally {

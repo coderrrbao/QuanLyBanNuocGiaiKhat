@@ -36,6 +36,77 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+.toast-viewport {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 1000;
+  display: grid;
+  width: min(390px, calc(100vw - 32px));
+  gap: 10px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #e5e7eb;
+  border-left: 4px solid #0ea5a0;
+  border-radius: 10px;
+  background: #fff;
+  color: #1f2937;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+  animation: toast-enter 180ms ease-out;
+  pointer-events: auto;
+}
+
+.toast-success { border-left-color: #10b981; }
+.toast-error { border-left-color: #ef4444; }
+.toast-info { border-left-color: #0ea5a0; }
+
+.toast-icon {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  place-items: center;
+  border-radius: 50%;
+  background: #ccfbf1;
+  color: #0f766e;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.toast-success .toast-icon { background: #d1fae5; color: #047857; }
+.toast-error .toast-icon { background: #fee2e2; color: #b91c1c; }
+
+.toast p {
+  flex: 1;
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.toast-dismiss {
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.toast-dismiss:hover { color: #111827; }
+
+@keyframes toast-enter {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .mono { font-family: 'JetBrains Mono', monospace; }
 
 /* ── Scrollbars ── */

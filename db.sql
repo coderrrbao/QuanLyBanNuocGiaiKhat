@@ -1,3 +1,4 @@
+-- Active: 1781773893375@@127.0.0.1@5432@NuocGiaiKhatDB@public
 -- =============================================================================
 -- FILE: db.sql (FULL SYSTEM BACKEND SCHEMA + FIXED SEED DATA - 28 TABLES)
 -- HE THONG QUAN LY CHUOI AP QUAN CA PHE / DO UONG (MULTI-BRANCH POS)
@@ -305,15 +306,11 @@ CREATE TABLE shift_schedule (
     ),
     note TEXT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_emp_date_shift UNIQUE (
-        employee_id,
-        work_date,
-        shift_name
-    )
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE TRIGGER set_timestamp_shift_schedule BEFORE UPDATE ON shift_schedule FOR EACH ROW EXECUTE FUNCTION trigger_set_timestamp();
+CREATE INDEX idx_shift_schedule_employee_date ON shift_schedule (employee_id, work_date);
 
 CREATE TABLE work_shift (
     shift_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1119,7 +1116,7 @@ INSERT INTO employee (employee_code, role_id, branch_id, full_name, gender, dob,
 ('NV-CASHIER-02', 3, 1, 'Lê Thị Ngọc Hân', 'female', '2001-09-03', '0977777777', '$2b$10$f1iq.ZaB7XWvhLMUIdzmC.qGFvzzDXImWl8TmFs.YMB6x2vLWLiPy'),
 ('NV-BARISTA-01', 3, 1, 'Phạm Quốc Việt', 'male', '1999-12-20', '0955555555', '$2b$10$awj//8bpx/Gczc7cD4inaujcfBonoNhtMnJSrm2FhALbv7WAP9852'),
 ('NV-CASHIER-Q5-01', 3, 2, 'Võ Thị Mai Anh', 'female', '2000-06-15', '0944444444', '$2b$12$EVD49f0hc9TF/yASmw7QiuqC84e0qKMtSGcIq8q7Tuddt2u7oGgSW'),
-('NV-BARISTA-Q5-01', 3, 2, 'Đặng Hữu Phúc', 'male', '1998-02-27', '0966666666', '$2b$10$OjTGGMPI/KhV/CPxZo7RQOUD6zJtDzWL7HxInlN0/ua4eK5fYB2NO'),
+('NV-BARISTA-Q5-01', 3, 2, 'Đặng Hữu Phúc', 'male', '1998-02-27', '0966666666', '$2b$10$9yR74ypb64RnA3EZv/nRHu0Wgm/mrQ46FzJNbKzQZKBw2Vdg4xEZO'),
 ('NV-POS-DA-01', 3, 1, 'Nhân viên POS Dĩ An', 'other', '2000-01-01', '0999999999', '$2b$12$NcsLsGSS3eCYLuAG9M7mJO8lz/chYgXzxI14eGK3YBwpdHEHJHU.m');
 
 INSERT INTO "user" (employee_id, role_id, username, password_hash, display_name) VALUES

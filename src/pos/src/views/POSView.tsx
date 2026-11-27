@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { customer, employee, invoice, promotion } from '../lib/api';
+import type { PosVoucher } from '../lib/api/promotion';
 import { usePosCatalog } from '../hooks/usePosCatalog';
+import { useToast } from '../components/ToastProvider';
 
 interface ProductSize {
   id: number;
@@ -64,7 +66,13 @@ function fmt(n: number) {
   return n.toLocaleString('vi-VN') + 'đ';
 }
 
+function formatVoucherDate(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString('vi-VN');
+}
+
 export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
+  const showToast = useToast();
   const { drinks, toppingOptions, allowedToppings, error: catalogError } = usePosCatalog();
   const posSession = employee.getSession();
   const [paymentError, setPaymentError] = useState('');
@@ -87,23 +95,54 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
   const [member, setMember] = useState<Member | null>(null);
   const [phoneError, setPhoneError] = useState('');
   const [promoCodeInput, setPromoCodeInput] = useState('');
-  const [appliedPromo, setAppliedPromo] = useState<{
-    code: string;
-    type: 'percent';
-    value: number;
-    label: string;
-    categoryId: number | null;
-    productId: number | null;
-  } | null>(null);
+  const [availablePromos, setAvailablePromos] = useState<PosVoucher[]>([]);
+  const [promosLoading, setPromosLoading] = useState(false);
+  const [promoValidating, setPromoValidating] = useState(false);
+  const [appliedPromo, setAppliedPromo] = useState<PosVoucher | null>(null);
   const [promoError, setPromoError] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const categories = ['Tất cả', ...new Set(drinks.map(drink => drink.category).filter(Boolean))];
+  const cartProductKey = Array.from(new Set(cart.map(item => item.id)))
+    .sort((left, right) => left - right)
+    .join(',');
 
   useEffect(() => {
     setTime(new Date());
     const t = setInterval(() => setTime(new Date()), 1000);
     return () => clearInterval(t);
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    if (!member) {
+      setAvailablePromos([]);
+      setPromosLoading(false);
+      return;
+    }
+
+    const productIds = cartProductKey ? cartProductKey.split(',').map(Number) : [];
+    setAppliedPromo(null);
+    setPromoCodeInput('');
+    setPromoError('');
+    setPromosLoading(true);
+    promotion.findEligibleVouchers(member.id, productIds)
+      .then(vouchers => {
+        if (active) setAvailablePromos(vouchers);
+      })
+      .catch(error => {
+        if (active) {
+          setAvailablePromos([]);
+          setPromoError(error instanceof Error ? error.message : 'Không tải được voucher phù hợp.');
+        }
+      })
+      .finally(() => {
+        if (active) setPromosLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [member?.id, cartProductKey]);
 
   const filtered = drinks.filter(d =>
     (category === 'Tất cả' || d.category === category)
@@ -215,16 +254,20 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
 
   const confirmPayment = async () => {
     if (!posSession?.shift) {
-      setPaymentError('Không tìm thấy ca đang mở. Vui lòng đăng nhập và mở ca lại.');
+      const message = 'Không tìm thấy ca đang mở. Vui lòng đăng nhập và mở ca lại.';
+      setPaymentError(message);
+      showToast(message, 'error');
       return;
     }
     const cashReceived = Number(cashInput) || 0;
     if (cashReceived < total) {
-      setPaymentError('Tiền khách đưa chưa đủ thanh toán.');
+      const message = 'Tiền khách đưa chưa đủ thanh toán.';
+      setPaymentError(message);
+      showToast(message, 'error');
       return;
     }
     try {
-      await invoice.create({
+      const createdInvoice = await invoice.create({
         payment: 'cash',
         cashReceived,
         customerId: member?.id,
@@ -238,6 +281,7 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
           sugarPercentage: percentageForSugar(item.sugar),
         })),
       });
+      showToast(`Thanh toán thành công · ${createdInvoice.invoiceCode}`);
       setCart([]);
       setMember(null);
       setAppliedPromo(null);
@@ -245,16 +289,23 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
       setCashInput('');
       setPaymentError('');
     } catch (error) {
-      setPaymentError(error instanceof Error ? error.message : 'Không thể tạo hóa đơn.')
+      const message = error instanceof Error ? error.message : 'Không thể tạo hóa đơn.';
+      setPaymentError(message);
+      showToast(message, 'error');
     }
   };
 
   // Tra cứu thành viên
   const handleSearchMember = async () => {
+    setMember(null);
+    setAppliedPromo(null);
+    setAvailablePromos([]);
+    setPromoCodeInput('');
+    setPhoneError('');
+    setPromoError('');
     try {
       const found = await customer.findByPhone(phoneSearch.trim());
       if (!found) {
-        setMember(null);
         setPhoneError('Không tìm thấy thông tin hội viên!');
         return;
       }
@@ -267,33 +318,34 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
       });
       setPhoneError('');
     } catch (error) {
-      setMember(null);
       setPhoneError(error instanceof Error ? error.message : 'Không thể tra cứu hội viên.')
     }
   };
 
   // Áp dụng mã giảm giá
-  const handleApplyPromo = async () => {
-    const code = promoCodeInput.trim().toUpperCase();
+  const handleApplyPromo = async (voucherCode = promoCodeInput) => {
+    if (!member) {
+      setPromoError('Tra cứu và chọn khách hàng trước khi áp dụng voucher.');
+      return;
+    }
+    const code = voucherCode.trim().toUpperCase();
+    if (!code) {
+      setPromoError('Nhập mã voucher cần kiểm tra.');
+      return;
+    }
+
     try {
-      const result = await promotion.verifyVoucher(code);
-      if (result.valid) {
-        setAppliedPromo({
-          code,
-          type: result.type,
-          value: result.value,
-          label: result.label,
-          categoryId: result.categoryId,
-          productId: result.productId,
-        });
-        setPromoError('');
-      } else {
-        setAppliedPromo(null);
-        setPromoError(result.message);
-      }
+      setPromoValidating(true);
+      const productIds = cartProductKey ? cartProductKey.split(',').map(Number) : [];
+      const result = await promotion.validateVoucher(member.id, code, productIds);
+      setAppliedPromo(result);
+      setPromoCodeInput(result.code);
+      setPromoError('');
     } catch (error) {
       setAppliedPromo(null);
       setPromoError(error instanceof Error ? error.message : 'Không thể xác thực mã khuyến mãi.');
+    } finally {
+      setPromoValidating(false);
     }
   };
 
@@ -730,22 +782,77 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
               )}
             </div>
 
-            {/* Section 2: Mã giảm giá (Promo Code) */}
+            {/* Section 2: Voucher đủ điều kiện cho khách và giỏ hàng */}
             <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>🎟️ Nhập mã giảm giá (Voucher)</label>
+              <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>
+                🎟️ Voucher hợp lệ cho khách và đơn hàng
+              </label>
+              {!member && (
+                <p className="text-xs" style={{ color: '#94A3B8' }}>
+                  Tra cứu khách hàng để xem voucher áp dụng được.
+                </p>
+              )}
+              {member && promosLoading && (
+                <p className="text-xs" style={{ color: '#94A3B8' }}>Đang kiểm tra voucher với máy chủ...</p>
+              )}
+              {member && !promosLoading && availablePromos.length > 0 && (
+                <div className="space-y-2">
+                  {availablePromos.map(voucher => {
+                    const selected = appliedPromo?.code === voucher.code;
+                    return (
+                      <button
+                        key={voucher.promotionId}
+                        type="button"
+                        aria-pressed={selected}
+                        disabled={promoValidating}
+                        onClick={() => void handleApplyPromo(voucher.code)}
+                        className="w-full p-3 rounded-xl flex items-center justify-between gap-3 text-left"
+                        style={{
+                          background: selected ? 'rgba(16,185,129,0.12)' : 'var(--muted)',
+                          border: `1px solid ${selected ? '#10B981' : 'var(--border)'}`,
+                          color: 'var(--foreground)',
+                          opacity: promoValidating ? 0.65 : 1,
+                        }}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-bold text-sm truncate">{voucher.label}</span>
+                          <span className="block text-xs mt-1" style={{ color: '#94A3B8' }}>
+                            {voucher.code} · Giảm {voucher.value}% · HSD {formatVoucherDate(voucher.endDate)}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-xs font-bold" style={{ color: selected ? '#10B981' : 'var(--primary)' }}>
+                          {selected ? 'Đang chọn' : 'Chọn'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {member && !promosLoading && availablePromos.length === 0 && !promoError && (
+                <p className="text-xs" style={{ color: '#94A3B8' }}>
+                  {cartProductKey
+                    ? 'Không có voucher còn hạn phù hợp với chi nhánh và sản phẩm trong giỏ.'
+                    : 'Thêm sản phẩm vào đơn để kiểm tra voucher áp dụng được.'}
+                </p>
+              )}
+
+              <label className="block text-xs font-bold uppercase tracking-widest pt-2" style={{ color: '#94A3B8' }}>
+                Hoặc nhập mã thủ công
+              </label>
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="Mã KM (Mẫu: KHUYENMAI10, GIAM20K)"
+                  placeholder="Nhập mã voucher"
                   value={promoCodeInput}
-                  onChange={e => setPromoCodeInput(e.target.value)}
+                  onChange={e => { setPromoCodeInput(e.target.value); setPromoError(''); }}
                   className="flex-1 px-4 py-2.5 rounded-xl text-sm outline-none font-mono-data uppercase"
                   style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }}
                 />
-                <button onClick={handleApplyPromo}
+                <button onClick={() => void handleApplyPromo()}
+                  disabled={promoValidating}
                   className="px-4 py-2.5 rounded-xl text-xs font-bold"
-                  style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid var(--primary)', color: 'var(--primary)' }}>
-                  Áp dụng
+                  style={{ background: 'rgba(245,158,11,0.15)', border: '1px solid var(--primary)', color: 'var(--primary)', opacity: promoValidating ? 0.65 : 1 }}>
+                  {promoValidating ? 'Đang kiểm tra' : 'Kiểm tra & áp dụng'}
                 </button>
               </div>
 
@@ -816,7 +923,7 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
                 <input type="number" placeholder="0"
                   value={cashInput}
                   onChange={e => setCashInput(e.target.value)}
-                  className="w-full mt-1 px-4 py-3 rounded-xl text-right font-mono-data font-bold text-lg outline-none"
+                  className="w-full mt-1 px-4 py-3 rounded-xl text-left font-mono-data font-bold text-lg outline-none"
                   style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
                 {cashInput && Number(cashInput) >= total && (
                   <p className="text-sm mt-2 font-bold" style={{ color: '#10B981' }}>

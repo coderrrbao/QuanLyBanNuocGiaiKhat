@@ -9,6 +9,7 @@
     "seed:admin": "node scripts/seed-admin.js",
     "seed:current-period": "node scripts/seed-current-period.js",
     "seed:more-data": "node scripts/seed-more-data.js",
+    "migrate:allow-same-shift-name": "node scripts/migrate-allow-same-shift-name.js",
     "start": "node dist/src/main.js"
   },
   "dependencies": {

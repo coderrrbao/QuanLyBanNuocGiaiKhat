@@ -1,4 +1,5 @@
 import React, { useEffect, useState, ChangeEvent } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { apiRequest, allowedToppings, branch as branchApi, product as productApi, storePrice as storePriceApi, topping as toppingApi } from '../lib/api'
 import type { ProductRecord, ProductInput } from '../lib/api/product'
 import type { ToppingRecord, ToppingSource } from '../lib/api/topping'
@@ -192,6 +193,7 @@ interface Props {
 }
 
 export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: Props) {
+  const showToast = useToast()
   const [activeTab, setActiveTab] = useState<'products' | 'toppings' | 'store-prices'>('products')
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
@@ -477,7 +479,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         return next
       })
       setApiError('')
-      window.alert(`Đã lưu bảng giá chi nhánh ${currentStoreInfo?.name ?? ''}.`)
+      showToast(`Đã lưu bảng giá chi nhánh ${currentStoreInfo?.name ?? ''}.`)
     } catch (reason) {
       setApiError(reason instanceof Error ? reason.message : 'Không lưu được bảng giá.')
     }

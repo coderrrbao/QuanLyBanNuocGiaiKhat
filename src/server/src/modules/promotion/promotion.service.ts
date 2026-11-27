@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { CreatePromotionDto, UpdatePromotionDto } from './promotion.dto.js';
+import {
+  CreatePromotionDto,
+  PosVoucherQueryDto,
+  PosVoucherValidationDto,
+  UpdatePromotionDto,
+} from './promotion.dto.js';
 import { PromotionRepository } from './promotion.repository.js';
 
 @Injectable()
@@ -20,6 +25,23 @@ export class PromotionService {
 
   verifyVoucher(voucherCode: string, branchId?: number) {
     return this.repository.getValidVoucher(voucherCode, branchId);
+  }
+
+  findPosEligibleVouchers(input: PosVoucherQueryDto, branchId: number) {
+    return this.repository.findPosEligibleVouchers(
+      input.customerId,
+      branchId,
+      input.items.map((item) => item.productId),
+    );
+  }
+
+  validatePosVoucher(input: PosVoucherValidationDto, branchId: number) {
+    return this.repository.validatePosVoucher(
+      input.customerId,
+      branchId,
+      input.voucherCode,
+      input.items.map((item) => item.productId),
+    );
   }
 
   create(input: CreatePromotionDto) {

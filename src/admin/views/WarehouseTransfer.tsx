@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTransfer as transferApi } from '../lib/api'
 import type { Store } from '../data/mockData'
 import type { InventoryBatchRecord, InventoryTransferStatus, InventoryTransferTicket } from '../lib/api'
@@ -30,6 +31,7 @@ function isTransferableBatch(batch: InventoryBatchRecord) {
 }
 
 export default function WarehouseTransfer() {
+  const showToast = useToast()
   const [branches, setBranches] = useState<Store[]>([])
   const [tickets, setTickets] = useState<InventoryTransferTicket[]>([])
   const [sourceBranchId, setSourceBranchId] = useState('')
@@ -204,7 +206,7 @@ export default function WarehouseTransfer() {
       setNote('')
       setQuantities({})
       await Promise.all([reloadTickets(), reloadBatches()])
-      window.alert(editingTicket ? 'Đã cập nhật phiếu điều chuyển.' : 'Đã tạo phiếu điều chuyển. Hãy xuất kho khi hàng sẵn sàng vận chuyển.')
+      showToast(editingTicket ? 'Đã cập nhật phiếu điều chuyển.' : 'Đã tạo phiếu điều chuyển. Hãy xuất kho khi hàng sẵn sàng vận chuyển.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không tạo được phiếu điều chuyển.')
     } finally {

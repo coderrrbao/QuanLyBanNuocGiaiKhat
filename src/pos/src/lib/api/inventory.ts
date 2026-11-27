@@ -47,22 +47,6 @@ export type CounterDisposalTicketRecord = {
   details?: Array<{ counterId: number; quantity: number }>
 }
 
-export type WarehouseStockRecord = {
-  branchId: number
-  branchName: string
-  itemType: 'INGREDIENT' | 'PRODUCT'
-  productId: number | null
-  ingredientId: number | null
-  itemCode: string
-  itemName: string
-  unit: string
-  categoryName: string
-  remainingQuantity: number | string
-  activeBatchCount: number
-  nearestExpiryDate: string | null
-  minThreshold: number | string
-}
-
 function requireBranchId() {
   const branchId = posAuthStore.getSession()?.employee.branchId
   if (!branchId) throw new Error('Phiên POS chưa có thông tin chi nhánh.')
@@ -77,23 +61,6 @@ export const inventory = {
   findBatches() {
     const branchId = requireBranchId()
     return apiRequest<CounterInventoryBatchRecord[]>(`counter-inventory/batches?branchId=${branchId}`)
-  },
-  findWarehouseStock() {
-    const branchId = requireBranchId()
-    return apiRequest<WarehouseStockRecord[]>(`inventory/stock?branchId=${branchId}`)
-  },
-  exportToCounter(input: {
-    itemType: 'INGREDIENT' | 'PRODUCT'
-    itemId: number
-    quantity: number
-  }) {
-    return apiRequest<Array<{ counterId: number; sourceBatchId: number; exportedQuantity: number }>>(
-      'counter-inventory/exports',
-      {
-        method: 'POST',
-        body: JSON.stringify({ ...input, branchId: requireBranchId() }),
-      },
-    )
   },
   findDisposalTickets() {
     return apiRequest<CounterDisposalTicketRecord[]>('inventory/disposal-tickets')

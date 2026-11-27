@@ -19,6 +19,7 @@
     "server:dev": "npm --prefix src/server run dev",
     "server:build": "npm --prefix src/server run build",
     "server:start": "npm --prefix src/server run start",
+    "dev:all": "concurrently -k -n SERVER,ADMIN,POS \"npm run server:dev\" \"npm run admin:dev\" \"npm run pos:dev\"",
     "admin:dev": "npm --prefix src/admin run dev",
     "admin:build": "npm --prefix src/admin run build",
     "pos:dev": "npm --prefix src/pos run dev",
@@ -28,6 +29,7 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "concurrently": "^9.2.5",
     "cross-env": "^10.1.0",
     "jest": "^30.5.1"
   }
