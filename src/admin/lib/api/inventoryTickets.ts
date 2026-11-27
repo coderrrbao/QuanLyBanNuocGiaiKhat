@@ -200,6 +200,12 @@ export const inventoryTickets = {
     })
   },
 
+  cancelDisposalTicket(id: number) {
+    return apiRequest<DisposalTicket>(`inventory/disposal-tickets/${id}/cancel`, {
+      method: 'PATCH',
+    })
+  },
+
   findAuditTickets(branchId?: number) {
     const query = branchId === undefined ? '' : `?branchId=${encodeURIComponent(String(branchId))}`
     return apiRequest<AuditTicket[]>(`inventory/audit-tickets${query}`)

@@ -505,7 +505,7 @@ export default function OperatingExpenses({
               </label>
               <label style={{ fontSize: 12, color: '#475569' }}>
                 Số tiền *
-                <input required type="number" min="0.01" step="0.01" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} style={{ ...inputStyle, marginTop: 5 }} />
+                <input required type="number" min="100000" step="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} style={{ ...inputStyle, marginTop: 5 }} />
               </label>
               <label style={{ fontSize: 12, color: '#475569' }}>
                 Hình thức thanh toán *

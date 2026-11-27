@@ -82,4 +82,8 @@ export class InventoryDisposalService {
   approveTicket(id: number, employeeId: number | null, branchId?: number) {
     return this.repository.approveTicket(id, employeeId, branchId);
   }
+
+  cancelTicket(id: number, branchId?: number) {
+    return this.repository.cancelTicket(id, branchId);
+  }
 }

@@ -957,6 +957,7 @@ CREATE TABLE inventory_audit_ticket (
     note TEXT,
     processing_status VARCHAR(50) NOT NULL DEFAULT 'completed' CHECK (
         processing_status IN (
+            'draft',
             'pending',
             'completed',
             'cancelled'

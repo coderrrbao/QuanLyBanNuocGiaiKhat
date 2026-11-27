@@ -69,7 +69,9 @@ export default function Import() {
   const [error, setError] = useState('')
 
   const activeBranches = branches.filter(branch => branch.status === 'active')
-  const activeProducts = products.filter(product => product.processingStatus === 'active')
+  const activeProducts = products.filter(
+    product => product.processingStatus === 'active' && product.productType === 'packaged',
+  )
   const filteredTickets = useMemo(() => tickets.filter(ticket => {
     const matchesBranch = filterBranch === 'all' || ticket.branchId === Number(filterBranch)
     const query = search.trim().toLocaleLowerCase('vi')
@@ -325,8 +327,8 @@ export default function Import() {
                           : activeProducts.map(item => <option key={item.productId} value={item.productId}>{item.productCode} · {item.productName}</option>)}
                       </select>
                     </td>
-                    <td style={tdStyle}><input type="number" min="0.01" step="0.01" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
-                    <td style={tdStyle}><input type="number" min="0" step="0.01" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
+                    <td style={tdStyle}><input type="number" min="1" step="1" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
+                    <td style={tdStyle}><input type="number" min="0" step="1" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
                     <td style={tdStyle}><input type="date" value={row.importDate} onChange={event => setRow(index, { importDate: event.target.value })} style={compactInput} /></td>
                     <td style={tdStyle}><input type="date" value={row.manufacturedDate} onChange={event => setRow(index, { manufacturedDate: event.target.value })} style={compactInput} /></td>
                     <td style={tdStyle}><input type="date" value={row.expiryDate} onChange={event => setRow(index, { expiryDate: event.target.value })} style={compactInput} /></td>

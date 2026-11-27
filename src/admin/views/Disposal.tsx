@@ -220,6 +220,25 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
     }
   }
 
+  const cancelTicket = async (ticket: DisposalTicket) => {
+    if (!window.confirm(`Hủy phiếu ${ticket.ticketCode}? Phiếu đang chờ duyệt nên chưa trừ tồn kho.`)) return
+    setIsSaving(true)
+    setError('')
+    try {
+      await inventoryTickets.cancelDisposalTicket(ticket.ticketId)
+      setTicketDetails(previous => {
+        const next = { ...previous }
+        delete next[ticket.ticketId]
+        return next
+      })
+      await reloadTickets()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Không hủy được phiếu hao hụt.')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
   const completedTickets = filteredTickets.filter(ticket => ticket.processingStatus === 'completed')
   const lossValue = completedTickets.reduce((sum, ticket) => sum + toNumber(ticket.totalAmount), 0)
   const totalItems = completedTickets.reduce((sum, ticket) => sum + (ticket.detailCount ?? 0), 0)
@@ -309,12 +328,17 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
                 </button>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '0 14px 10px' }}>
                   <span style={{ color: ticket.processingStatus === 'pending' ? '#b45309' : ticket.processingStatus === 'completed' ? '#047857' : '#64748b', fontSize: 11, fontWeight: 700 }}>
-                    {ticket.processingStatus === 'pending' ? 'Chờ duyệt' : ticket.processingStatus === 'completed' ? 'Đã duyệt' : ticket.processingStatus}
+                    {ticket.processingStatus === 'pending' ? 'Chờ duyệt' : ticket.processingStatus === 'completed' ? 'Đã duyệt' : ticket.processingStatus === 'cancelled' ? 'Đã hủy' : ticket.processingStatus}
                   </span>
                   {ticket.processingStatus === 'pending' && (
-                    <button onClick={() => void approveTicket(ticket)} disabled={isSaving} style={buttonStyle('#059669', isSaving)}>
-                      Duyệt & trừ tồn
-                    </button>
+                    <div style={{ display: 'flex', gap: 7 }}>
+                      <button onClick={() => void cancelTicket(ticket)} disabled={isSaving} style={buttonStyle('#b91c1c', isSaving)}>
+                        Hủy phiếu
+                      </button>
+                      <button onClick={() => void approveTicket(ticket)} disabled={isSaving} style={buttonStyle('#059669', isSaving)}>
+                        Duyệt & trừ tồn
+                      </button>
+                    </div>
                   )}
                 </div>
                 {expandedTicketId === ticket.ticketId && (

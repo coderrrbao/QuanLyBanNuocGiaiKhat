@@ -126,6 +126,7 @@ export default function ChainMonitor({
 
   const resolveShift = async (shift: WorkShiftRecord) => {
     await workShift.resolveDifference(shift.shiftId, differenceStatus)
+    setSelectedShift(null)
     await load()
   }
 

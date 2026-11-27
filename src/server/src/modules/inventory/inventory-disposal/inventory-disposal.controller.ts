@@ -78,4 +78,17 @@ export class InventoryDisposalController {
       identity.roleCode === 'MANAGER' ? identity.branchId ?? undefined : undefined,
     );
   }
+
+  @Patch(':id/cancel')
+  @Authorize('ADMIN', 'MANAGER')
+  cancelTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.disposalService.cancelTicket(
+      id,
+      identity.roleCode === 'MANAGER' ? identity.branchId ?? undefined : undefined,
+    );
+  }
 }
