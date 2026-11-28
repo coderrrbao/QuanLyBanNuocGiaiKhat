@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { DATABASE } from '../../../database/database.module.js';
 import type {
+  DatabaseClient,
   TransactionalDatabaseClient,
 } from '../../../database/database.types.js';
 import { requireRow } from '../../../database/repositories/repository.helpers.js';
@@ -25,6 +26,7 @@ const ticketSelect = `
          t.supplier_name_snapshot AS "supplierName",
          t.employee_name_snapshot AS "employeeName",
          t.total_amount AS "totalAmount",
+         t.is_opening_stock AS "isOpeningStock",
          t.payment_status AS "paymentStatus",
          t.processing_status AS "processingStatus",
          t.note,
@@ -36,6 +38,58 @@ export class InventoryImportRepository {
   constructor(
     @Inject(DATABASE) private readonly database: TransactionalDatabaseClient,
   ) {}
+
+  private async assertSupplierOwnsItems(
+    database: DatabaseClient,
+    supplierId: number | null | undefined,
+    batches: CreateImportTicketDto['batches'],
+  ) {
+    if (supplierId == null) return;
+
+    const supplierResult = await database.query(
+      `SELECT supplier_id
+         FROM supplier
+        WHERE supplier_id = $1
+          AND deleted_at IS NULL
+        FOR UPDATE`,
+      [supplierId],
+    );
+    if (!supplierResult.rows[0]) {
+      throw new BadRequestException('Nhà cung cấp không tồn tại hoặc đã bị vô hiệu hóa.');
+    }
+
+    const itemResult = await database.query(
+      `SELECT item_type AS "itemType",
+              ingredient_id AS "ingredientId",
+              product_id AS "productId"
+         FROM supplier_item
+        WHERE supplier_id = $1
+          AND deleted_at IS NULL
+        FOR UPDATE`,
+      [supplierId],
+    );
+    const allowedItems = new Set(itemResult.rows.map(item =>
+      `${item.itemType}:${item.itemType === 'INGREDIENT' ? item.ingredientId : item.productId}`,
+    ));
+
+    for (const batch of batches) {
+      const itemId = batch.itemType === 'INGREDIENT'
+        ? batch.ingredientId
+        : batch.productId;
+      const otherItemId = batch.itemType === 'INGREDIENT'
+        ? batch.productId
+        : batch.ingredientId;
+      if (
+        itemId == null
+        || otherItemId != null
+        || !allowedItems.has(`${batch.itemType}:${itemId}`)
+      ) {
+        throw new BadRequestException(
+          `Mặt hàng ${batch.itemType} #${itemId ?? 'không hợp lệ'} chưa được khai báo cho nhà cung cấp đã chọn.`,
+        );
+      }
+    }
+  }
 
   async findImportTickets(branchId?: number) {
     const result = await this.database.query(
@@ -66,6 +120,7 @@ export class InventoryImportRepository {
               ticket.supplier_name_snapshot AS "supplierName",
               ticket.employee_name_snapshot AS "employeeName",
               ticket.total_amount AS "totalAmount",
+              ticket.is_opening_stock AS "isOpeningStock",
               ticket.payment_status AS "paymentStatus",
               ticket.processing_status AS "processingStatus",
               ticket.note,
@@ -125,7 +180,9 @@ export class InventoryImportRepository {
       expiryDate: batch.expiryDate,
     }));
 
-    const result = await this.database.query(
+    return this.database.transaction(async database => {
+      await this.assertSupplierOwnsItems(database, input.supplierId, batches);
+      const result = await database.query(
       `WITH input_lines AS (
          SELECT line.value ->> 'batchCode' AS batch_code,
                 line.value ->> 'itemType' AS item_type,
@@ -212,7 +269,7 @@ export class InventoryImportRepository {
          INSERT INTO inventory_import_ticket (
            ticket_code, branch_id, import_time, employee_id, confirmed_by_id,
            supplier_id, supplier_name_snapshot, employee_name_snapshot,
-           total_amount, processing_status, note
+           total_amount, is_opening_stock, processing_status, note
          )
          SELECT $1,
                 context.branch_id,
@@ -223,13 +280,14 @@ export class InventoryImportRepository {
                 COALESCE(context.supplier_name, NULLIF($7::text, ''), 'NCC Tự do'),
                 COALESCE(context.full_name, NULLIF($5::text, '')),
                 context.subtotal,
+                FALSE,
                 'completed',
                 NULLIF($8::text, '')
            FROM eligible_context context
          RETURNING ticket_id, ticket_code, branch_id, import_time,
                    employee_id, confirmed_by_id, supplier_id,
                    supplier_name_snapshot, employee_name_snapshot,
-                   total_amount,
+                   total_amount, is_opening_stock,
                    payment_status, processing_status, note, created_at, updated_at
        ),
        inserted_batches AS (
@@ -273,6 +331,7 @@ export class InventoryImportRepository {
               ticket.supplier_name_snapshot AS "supplierName",
               ticket.employee_name_snapshot AS "employeeName",
               ticket.total_amount AS "totalAmount",
+              ticket.is_opening_stock AS "isOpeningStock",
               ticket.payment_status AS "paymentStatus",
               ticket.processing_status AS "processingStatus",
               ticket.note,
@@ -318,16 +377,17 @@ export class InventoryImportRepository {
         input.supplierName ?? null,
         input.note ?? null,
         JSON.stringify(lines),
-      ],
-    );
-
-    const created = result.rows[0];
-    if (!created) {
-      throw new BadRequestException(
-        'Không thể tạo phiếu nhập: chi nhánh, nhà cung cấp hoặc một mặt hàng không còn khả dụng.',
+        ],
       );
-    }
-    return created;
+
+      const created = result.rows[0];
+      if (!created) {
+        throw new BadRequestException(
+          'Không thể tạo phiếu nhập: chi nhánh, nhà cung cấp hoặc một mặt hàng không còn khả dụng.',
+        );
+      }
+      return created;
+    });
   }
 
   async updateImportTicket(
@@ -354,6 +414,7 @@ export class InventoryImportRepository {
       if (Number(ticket.branchId) !== input.branchId) {
         throw new BadRequestException('Không thể đổi chi nhánh của phiếu nhập.');
       }
+      await this.assertSupplierOwnsItems(database, input.supplierId, batches);
 
       const existingResult = await database.query(
         `SELECT batch_id AS "batchId",

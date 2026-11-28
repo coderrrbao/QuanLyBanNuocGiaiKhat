@@ -13,7 +13,6 @@ type EmployeeForm = {
   gender: 'male' | 'female' | 'other'
   dob: string
   pinCode: string
-  imageUrl: string
   hourlyWage: string
 }
 
@@ -31,7 +30,6 @@ const emptyForm = (): EmployeeForm => ({
   gender: 'other',
   dob: '',
   pinCode: '',
-  imageUrl: '',
   hourlyWage: '',
 })
 
@@ -57,7 +55,6 @@ function toForm(employee: EmployeeRecord): EmployeeForm {
     gender: employee.gender ?? 'other',
     dob: employee.dob?.slice(0, 10) ?? '',
     pinCode: '',
-    imageUrl: employee.imageUrl ?? '',
     hourlyWage: employee.hourlyWage === null ? '' : String(employee.hourlyWage),
   }
 }
@@ -155,7 +152,6 @@ export default function Employees() {
         gender: form.gender,
         dob: form.dob || null,
         hourlyWage: form.hourlyWage === '' ? null : Number(form.hourlyWage),
-        ...(form.imageUrl.trim() && { imageUrl: form.imageUrl.trim() }),
       }
       const saved = modal?.mode === 'create'
         ? await employeeApi.create({
@@ -302,10 +298,6 @@ export default function Employees() {
               <label>
                 <span style={labelStyle}>Lương theo giờ (VNĐ)</span>
                 <input disabled={!isEditing} type="number" min="0" step="1000" value={form.hourlyWage} onChange={event => setForm({ ...form, hourlyWage: event.target.value })} style={inputStyle} placeholder="Để trống nếu chưa cấu hình" />
-              </label>
-              <label style={{ gridColumn: '1 / -1' }}>
-                <span style={labelStyle}>Ảnh hồ sơ (URL)</span>
-                <input disabled={!isEditing} type="url" value={form.imageUrl} onChange={event => setForm({ ...form, imageUrl: event.target.value })} style={inputStyle} placeholder="https://..." />
               </label>
               {isEditing && (
                 <>

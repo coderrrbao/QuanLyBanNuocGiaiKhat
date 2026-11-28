@@ -36,6 +36,7 @@ export type ImportTicket = {
   supplierName: string
   employeeName: string | null
   totalAmount: number | string
+  isOpeningStock: boolean
   paymentStatus: 'UNPAID' | 'partiallyPaid' | 'PAID'
   processingStatus: InventoryTicketStatus
   note: string | null
@@ -196,6 +197,12 @@ export const inventoryTickets = {
 
   approveDisposalTicket(id: number) {
     return apiRequest<DisposalTicket>(`inventory/disposal-tickets/${id}/approve`, {
+      method: 'PATCH',
+    })
+  },
+
+  cancelDisposalTicket(id: number) {
+    return apiRequest<DisposalTicket>(`inventory/disposal-tickets/${id}/cancel`, {
       method: 'PATCH',
     })
   },

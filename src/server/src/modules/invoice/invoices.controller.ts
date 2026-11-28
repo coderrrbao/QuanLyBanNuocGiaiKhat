@@ -115,6 +115,9 @@ export class InvoicesController {
     @Body() body: Record<string, unknown>,
     @Req() request: AuthenticatedRequest,
   ) {
+    if (String(body.processingStatus ?? '').toLowerCase() === 'cancelled') {
+      throw new BadRequestException('Hãy hủy hóa đơn qua chức năng Hủy đơn để hoàn kho tự động.');
+    }
     const identity = getAdminIdentity(request);
     if (identity.roleCode === 'MANAGER' && identity.branchId !== null) {
       return this.invoiceService.findOne(invoiceCode).then((invoice) => {
@@ -125,6 +128,25 @@ export class InvoicesController {
       });
     }
     return this.invoiceService.update(invoiceCode, body);
+  }
+
+  @Post(':invoiceCode/cancel')
+  @Authorize('ADMIN')
+  cancel(
+    @Param('invoiceCode') invoiceCode: string,
+    @Body() body: Record<string, unknown>,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    if (typeof body.reason !== 'string' || !body.reason.trim()) {
+      throw new BadRequestException('Vui lòng cung cấp lý do hủy hóa đơn.');
+    }
+    const identity = getAdminIdentity(request);
+    return this.invoiceService.cancel(
+      invoiceCode,
+      body.reason.trim(),
+      identity.employeeId,
+      identity.employeeName,
+    );
   }
 
   @Delete(':invoiceCode')

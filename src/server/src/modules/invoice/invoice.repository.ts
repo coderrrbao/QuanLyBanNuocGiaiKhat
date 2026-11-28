@@ -1,6 +1,6 @@
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../database/database.module.js';
-import type { DatabaseClient } from '../../database/database.types.js';
+import type { TransactionalDatabaseClient } from '../../database/database.types.js';
 import { requireRow } from '../../database/repositories/repository.helpers.js';
 
 const invoiceSelect = `
@@ -31,6 +31,7 @@ const invoiceSelect = `
          cancel_reason AS "cancelReason",
          cancelled_by_id AS "cancelledById",
          cancelled_by_name_snapshot AS "cancelledByNameSnapshot",
+         inventory_deduction_recorded_at AS "inventoryDeductionRecordedAt",
          processing_status AS "processingStatus",
          note,
          created_at AS "createdAt",
@@ -69,7 +70,7 @@ const invoiceInsertFields = [
 
 @Injectable()
 export class InvoiceRepository {
-  constructor(@Inject(DATABASE) private readonly database: DatabaseClient) {}
+  constructor(@Inject(DATABASE) private readonly database: TransactionalDatabaseClient) {}
 
   findAll(branchId?: number) {
     return this.database.query(
@@ -269,6 +270,115 @@ export class InvoiceRepository {
       values,
     );
     return requireRow(result.rows, 'Invoice');
+  }
+
+  cancel(code: string, reason: string, cancelledById: number | null, cancelledByName: string | null) {
+    return this.database.transaction(async (database) => {
+      const invoiceResult = await database.query(
+        `${invoiceSelect}
+         WHERE invoice_code = $1
+         FOR UPDATE`,
+        [code],
+      );
+      const invoice = requireRow(invoiceResult.rows, 'Invoice') as {
+        invoiceId: number;
+        processingStatus: string;
+        inventoryDeductionRecordedAt: string | null;
+      };
+
+      if (invoice.processingStatus === 'cancelled') return invoice;
+      if (invoice.processingStatus !== 'paid') {
+        throw new BadRequestException('Chỉ có thể hủy hóa đơn đang ở trạng thái đã thanh toán.');
+      }
+      if (!invoice.inventoryDeductionRecordedAt) {
+        throw new BadRequestException(
+          'Hóa đơn này chưa có dữ liệu lô hàng đã trừ nên không thể tự hoàn kho chính xác. Vui lòng kiểm tra kho thủ công.',
+        );
+      }
+
+      const deductions = await database.query(
+        `SELECT deduction_id AS "deductionId",
+                counter_id AS "counterId",
+                semi_product_batch_id AS "semiProductBatchId",
+                quantity
+           FROM invoice_inventory_deduction
+          WHERE invoice_id = $1
+            AND reversed_at IS NULL
+          ORDER BY deduction_id
+          FOR UPDATE`,
+        [invoice.invoiceId],
+      );
+
+      for (const deduction of deductions.rows) {
+        const quantity = Number(deduction.quantity);
+        let restored;
+        if (deduction.counterId !== null) {
+          restored = await database.query(
+            `UPDATE counter_inventory
+                SET remaining_quantity = remaining_quantity + $2,
+                    status = CASE WHEN status = 'DEPLETED' THEN 'ACTIVE' ELSE status END
+              WHERE counter_id = $1
+                AND status <> 'DISPOSED'
+              RETURNING counter_id`,
+            [deduction.counterId, quantity],
+          );
+        } else {
+          restored = await database.query(
+            `UPDATE semi_product_batch
+                SET remaining_quantity = remaining_quantity + $2,
+                    status = CASE WHEN status = 'DEPLETED' THEN 'ACTIVE' ELSE status END
+              WHERE batch_id = $1
+                AND status <> 'DISPOSED'
+              RETURNING batch_id`,
+            [deduction.semiProductBatchId, quantity],
+          );
+        }
+        if (restored.rowCount !== 1) {
+          throw new BadRequestException(
+            'Không thể hoàn kho vì lô hàng đã bị hủy hoặc không còn tồn tại. Hóa đơn chưa được hủy.',
+          );
+        }
+      }
+
+      if (deductions.rows.length > 0) {
+        await database.query(
+          `UPDATE invoice_inventory_deduction
+              SET reversed_at = CURRENT_TIMESTAMP
+            WHERE invoice_id = $1
+              AND reversed_at IS NULL`,
+          [invoice.invoiceId],
+        );
+      }
+
+      const result = await database.query(
+        `UPDATE invoice
+            SET processing_status = 'cancelled',
+                cancel_reason = $2,
+                cancelled_by_id = $3,
+                cancelled_by_name_snapshot = $4
+          WHERE invoice_id = $1
+          RETURNING invoice_id AS "invoiceId",
+                    invoice_code AS "invoiceCode",
+                    branch_id AS "branchId",
+                    branch_name_snapshot AS "branchNameSnapshot",
+                    shift_id AS "shiftId",
+                    employee_id AS "employeeId",
+                    employee_name_snapshot AS "employeeNameSnapshot",
+                    customer_name_snapshot AS "customerNameSnapshot",
+                    total_amount AS "totalAmount",
+                    discount_amount AS "discountAmount",
+                    final_amount AS "finalAmount",
+                    payment_method AS "paymentMethod",
+                    cash_received AS "cashReceived",
+                    change_amount AS "changeAmount",
+                    cancel_reason AS "cancelReason",
+                    processing_status AS "processingStatus",
+                    created_at AS "createdAt",
+                    updated_at AS "updatedAt"`,
+        [invoice.invoiceId, reason, cancelledById, cancelledByName],
+      );
+      return requireRow(result.rows, 'Invoice');
+    });
   }
 
   async delete(code: string) {

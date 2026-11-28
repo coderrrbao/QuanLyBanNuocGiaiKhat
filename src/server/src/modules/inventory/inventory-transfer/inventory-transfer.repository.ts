@@ -16,7 +16,7 @@ export class InventoryTransferRepository {
     @Inject(DATABASE) private readonly database: TransactionalDatabaseClient,
   ) {}
 
-  async findTickets(branchId?: number) {
+  async findTickets(branchId?: number, destinationOnly = false) {
     const result = await this.database.query(
       `SELECT ticket.transfer_id AS "transferId",
               ticket.transfer_code AS "transferCode",
@@ -39,14 +39,15 @@ export class InventoryTransferRepository {
          LEFT JOIN inventory_transfer_detail detail
            ON detail.transfer_id = ticket.transfer_id
         WHERE ($1::int IS NULL OR ticket.from_branch_id = $1 OR ticket.to_branch_id = $1)
+          AND (NOT $2::boolean OR ticket.to_branch_id = $1)
         GROUP BY ticket.transfer_id, source.branch_name, destination.branch_name
         ORDER BY ticket.created_at DESC, ticket.transfer_id DESC`,
-      [branchId ?? null],
+      [branchId ?? null, destinationOnly],
     );
     return result.rows;
   }
 
-  async getTicketById(id: number) {
+  async getTicketById(id: number, destinationBranchId?: number) {
     const result = await this.database.query(
       `SELECT ticket.transfer_id AS "transferId",
               ticket.transfer_code AS "transferCode",
@@ -74,7 +75,12 @@ export class InventoryTransferRepository {
                     'itemName', batch.item_name_snapshot,
                     'unit', batch.item_unit_snapshot,
                     'expiryDate', batch.expiry_date,
-                    'quantity', detail.quantity
+                    'quantity', detail.quantity,
+                    'receivedBatchCode', (
+                      SELECT received_batch.batch_code
+                        FROM inventory_batch received_batch
+                       WHERE received_batch.source_transfer_detail_id = detail.transfer_detail_id
+                    )
                   ) ORDER BY detail.transfer_detail_id
                 ) FILTER (WHERE detail.transfer_detail_id IS NOT NULL),
                 '[]'::jsonb
@@ -86,8 +92,9 @@ export class InventoryTransferRepository {
            ON detail.transfer_id = ticket.transfer_id
          LEFT JOIN inventory_batch batch ON batch.batch_id = detail.batch_id
         WHERE ticket.transfer_id = $1
+          AND ($2::int IS NULL OR ticket.to_branch_id = $2)
         GROUP BY ticket.transfer_id, source.branch_name, destination.branch_name`,
-      [id],
+      [id, destinationBranchId ?? null],
     );
     const ticket = result.rows[0];
     if (!ticket) throw new NotFoundException('Inventory transfer ticket not found');
@@ -480,19 +487,26 @@ export class InventoryTransferRepository {
     return ticket;
   }
 
-  async receiveTicket(id: number, employeeId: number | null) {
-    const result = await this.database.query(
+  async receiveTicket(
+    id: number,
+    employeeId: number | null,
+    destinationBranchId?: number,
+  ) {
+    return this.database.transaction(async database => {
+      const result = await database.query(
       `WITH target_ticket AS MATERIALIZED (
          SELECT ticket.transfer_id, ticket.from_branch_id, ticket.to_branch_id
            FROM inventory_transfer_ticket ticket
           WHERE ticket.transfer_id = $1
             AND ticket.transfer_status = 'inTransit'
+            AND ($3::int IS NULL OR ticket.to_branch_id = $3)
           FOR UPDATE
        ),
        detail_batches AS MATERIALIZED (
          SELECT detail.transfer_detail_id, detail.batch_id, detail.quantity,
                 batch.item_type, batch.product_id, batch.ingredient_id,
-                batch.batch_code, batch.expiry_date
+                batch.item_name_snapshot, batch.item_unit_snapshot,
+                batch.manufactured_date, batch.expiry_date, batch.unit_cost
            FROM target_ticket ticket
            JOIN inventory_transfer_detail detail
              ON detail.transfer_id = ticket.transfer_id
@@ -517,17 +531,23 @@ export class InventoryTransferRepository {
           WHERE summary.line_count > 0
             AND summary.line_count = summary.valid_line_count
        ),
-       inserted_counter_stock AS (
-         INSERT INTO counter_inventory (
-           branch_id, source_batch_id, item_type, product_id, ingredient_id,
-           batch_code, expiry_date, exported_quantity, remaining_quantity, status
+       inserted_store_batches AS (
+         INSERT INTO inventory_batch (
+           batch_code, branch_id, ticket_id, source_transfer_detail_id,
+           item_type, product_id, ingredient_id, item_name_snapshot,
+           item_unit_snapshot, quantity, remaining_quantity, import_date,
+           manufactured_date, expiry_date, unit_cost, processing_status
          )
-         SELECT ticket.to_branch_id, detail.batch_id, detail.item_type,
-                detail.product_id, detail.ingredient_id, detail.batch_code,
-                detail.expiry_date, detail.quantity, detail.quantity, 'ACTIVE'
+         SELECT 'LOT-TF-' || ticket.transfer_id::text || '-' || detail.transfer_detail_id::text,
+                ticket.to_branch_id, NULL, detail.transfer_detail_id,
+                detail.item_type, detail.product_id, detail.ingredient_id,
+                detail.item_name_snapshot, detail.item_unit_snapshot,
+                detail.quantity, detail.quantity, CURRENT_DATE,
+                detail.manufactured_date, detail.expiry_date, detail.unit_cost,
+                CASE WHEN detail.expiry_date < CURRENT_DATE THEN 'expired' ELSE 'active' END
            FROM eligible_ticket ticket
            JOIN detail_batches detail ON TRUE
-         RETURNING counter_id
+         RETURNING batch_id
        ),
        updated_ticket AS (
          UPDATE inventory_transfer_ticket ticket
@@ -536,7 +556,7 @@ export class InventoryTransferRepository {
                 received_by_id = $2
            FROM eligible_ticket eligible
           WHERE ticket.transfer_id = eligible.transfer_id
-            AND (SELECT COUNT(*) FROM inserted_counter_stock) =
+            AND (SELECT COUNT(*) FROM inserted_store_batches) =
                 (SELECT line_count FROM detail_summary)
          RETURNING ticket.transfer_id, ticket.transfer_code,
                    ticket.from_branch_id, ticket.to_branch_id,
@@ -560,14 +580,15 @@ export class InventoryTransferRepository {
               ticket.created_at AS "createdAt",
               ticket.updated_at AS "updatedAt"
          FROM updated_ticket ticket`,
-      [id, employeeId],
+      [id, employeeId, destinationBranchId ?? null],
     );
-    const ticket = result.rows[0];
-    if (!ticket) {
-      throw new BadRequestException(
-        'Không thể nhận phiếu điều chuyển: phiếu không ở trạng thái đang vận chuyển hoặc dữ liệu lô không hợp lệ.',
-      );
-    }
-    return ticket;
+      const ticket = result.rows[0];
+      if (!ticket) {
+        throw new BadRequestException(
+          'Không thể nhận phiếu điều chuyển: phiếu không ở trạng thái đang vận chuyển hoặc dữ liệu lô không hợp lệ.',
+        );
+      }
+      return ticket;
+    });
   }
 }

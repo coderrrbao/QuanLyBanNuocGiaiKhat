@@ -704,4 +704,23 @@ export class InventoryDisposalRepository {
     });
     return this.getTicketById(id, branchId);
   }
+
+  async cancelTicket(id: number, branchId?: number) {
+    const result = await this.database.query(
+      `UPDATE inventory_disposal_ticket
+          SET processing_status = 'cancelled',
+              updated_at = CURRENT_TIMESTAMP
+        WHERE ticket_id = $1
+          AND processing_status = 'pending'
+          AND ($2::int IS NULL OR branch_id = $2)
+      RETURNING ticket_id`,
+      [id, branchId ?? null],
+    );
+    if (result.rows.length !== 1) {
+      throw new BadRequestException(
+        'Chỉ có thể hủy phiếu kho đang chờ duyệt trong phạm vi chi nhánh được phép.',
+      );
+    }
+    return this.getTicketById(id, branchId);
+  }
 }

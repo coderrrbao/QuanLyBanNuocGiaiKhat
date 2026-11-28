@@ -33,6 +33,10 @@ export class InvoiceService {
     return this.repository.update(code, input);
   }
 
+  cancel(code: string, reason: string, cancelledById: number | null, cancelledByName: string | null) {
+    return this.repository.cancel(code, reason, cancelledById, cancelledByName);
+  }
+
   delete(code: string) {
     return this.repository.delete(code);
   }

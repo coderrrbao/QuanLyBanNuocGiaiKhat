@@ -610,6 +610,7 @@ CREATE TABLE inventory_import_ticket (
     supplier_name_snapshot VARCHAR(255) NOT NULL,
     employee_name_snapshot VARCHAR(100),
     total_amount NUMERIC(18, 2) NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    is_opening_stock BOOLEAN NOT NULL DEFAULT FALSE,
     payment_status VARCHAR(20) NOT NULL DEFAULT 'UNPAID' CHECK (
         payment_status IN (
             'UNPAID',
@@ -638,7 +639,8 @@ CREATE TABLE inventory_batch (
     batch_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     batch_code VARCHAR(50) NOT NULL UNIQUE,
     branch_id INT NOT NULL REFERENCES branch (branch_id) ON DELETE RESTRICT,
-    ticket_id INT NOT NULL REFERENCES inventory_import_ticket (ticket_id) ON DELETE CASCADE,
+    ticket_id INT DEFAULT NULL REFERENCES inventory_import_ticket (ticket_id) ON DELETE CASCADE,
+    source_transfer_detail_id INT DEFAULT NULL,
     item_type VARCHAR(20) NOT NULL CHECK (
         item_type IN ('PRODUCT', 'INGREDIENT')
     ),
@@ -677,6 +679,10 @@ CREATE TABLE inventory_batch (
             AND ingredient_id IS NOT NULL
             AND product_id IS NULL
         )
+    ),
+    CONSTRAINT chk_inventory_batch_origin CHECK (
+        (ticket_id IS NOT NULL AND source_transfer_detail_id IS NULL) OR
+        (ticket_id IS NULL AND source_transfer_detail_id IS NOT NULL)
     )
 );
 
@@ -788,6 +794,16 @@ CREATE TABLE inventory_transfer_detail (
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+ALTER TABLE inventory_batch
+    ADD CONSTRAINT fk_inventory_batch_source_transfer_detail
+    FOREIGN KEY (source_transfer_detail_id)
+    REFERENCES inventory_transfer_detail (transfer_detail_id)
+    ON DELETE RESTRICT;
+
+CREATE UNIQUE INDEX uq_inventory_batch_source_transfer_detail
+    ON inventory_batch (source_transfer_detail_id)
+    WHERE source_transfer_detail_id IS NOT NULL;
+
 -- ==============================================================================
 -- 7. NHÓM BÁN HÀNG (POS, INVOICE & CHI TIẾT ĐÁ/ĐƯỜNG/TOPPING)
 -- ==============================================================================
@@ -836,6 +852,7 @@ CREATE TABLE invoice (
     cancel_reason TEXT,
     cancelled_by_id INT REFERENCES employee (employee_id) ON DELETE SET NULL,
     cancelled_by_name_snapshot VARCHAR(100),
+    inventory_deduction_recorded_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
     processing_status VARCHAR(50) NOT NULL DEFAULT 'paid' CHECK (
         processing_status IN ('paid', 'cancelled')
     ),
@@ -888,6 +905,23 @@ CREATE TABLE invoice_detail_topping (
     subtotal NUMERIC(18, 2) GENERATED ALWAYS AS (unit_price * quantity) STORED,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE invoice_inventory_deduction (
+    deduction_id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    invoice_id INT NOT NULL REFERENCES invoice (invoice_id) ON DELETE CASCADE,
+    counter_id INT DEFAULT NULL REFERENCES counter_inventory (counter_id) ON DELETE RESTRICT,
+    semi_product_batch_id INT DEFAULT NULL REFERENCES semi_product_batch (batch_id) ON DELETE RESTRICT,
+    quantity NUMERIC(10, 2) NOT NULL CHECK (quantity > 0),
+    reversed_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT chk_invoice_inventory_deduction_source CHECK (
+        (counter_id IS NOT NULL AND semi_product_batch_id IS NULL) OR
+        (counter_id IS NULL AND semi_product_batch_id IS NOT NULL)
+    )
+);
+
+CREATE INDEX idx_invoice_inventory_deduction_invoice
+    ON invoice_inventory_deduction (invoice_id, reversed_at);
 
 CREATE INDEX idx_invoice_detail_topping ON invoice_detail_topping (detail_id);
 
@@ -954,6 +988,7 @@ CREATE TABLE inventory_audit_ticket (
     note TEXT,
     processing_status VARCHAR(50) NOT NULL DEFAULT 'completed' CHECK (
         processing_status IN (
+            'draft',
             'pending',
             'completed',
             'cancelled'
@@ -1133,21 +1168,21 @@ INSERT INTO category (category_code, category_name) VALUES
 ('CAT-BANH', 'Bánh & Snack'),
 ('CAT-NUOC', 'Nước Đóng Chai');
 
-INSERT INTO product (product_code, product_name, category_id, price, product_type, unit, volume)
-SELECT v.code, v.name, c.category_id, v.price, v.ptype, v.unit, v.volume
+INSERT INTO product (product_code, product_name, category_id, price, product_type, unit, volume, image_url)
+SELECT v.code, v.name, c.category_id, v.price, v.ptype, v.unit, v.volume, v.image_url
 FROM (VALUES
-    ('CF-MILK',         'Cà Phê Sữa Đậm Vị',         'CAT-CF',     29000, 'processed', 'ly',   NULL),
-    ('TEA-PEACH',       'Trà Đào Cam Sả',            'CAT-TRA',    35000, 'processed', 'ly',   NULL),
-    ('CF-DEN',         'Cà Phê Đen Đá',             'CAT-CF',     25000, 'processed', 'ly',   NULL),
-    ('CF-BACXIU',      'Bạc Xỉu',                   'CAT-CF',     32000, 'processed', 'ly',   NULL),
-    ('TEA-VAI',        'Trà Vải Hoa Hồng',          'CAT-TRA',    38000, 'processed', 'ly',   NULL),
-    ('TS-TRUYENTHONG', 'Trà Sữa Truyền Thống',      'CAT-TRASUA', 35000, 'processed', 'ly',   NULL),
-    ('TS-MATCHA',      'Trà Sữa Matcha',            'CAT-TRASUA', 42000, 'processed', 'ly',   NULL),
-    ('DX-CHOCO',       'Chocolate Đá Xay',          'CAT-DAXAY',  49000, 'processed', 'ly',   NULL),
-    ('BANH-CROISSANT', 'Bánh Croissant Bơ',         'CAT-BANH',   30000, 'packaged',  'cái',  NULL),
-    ('BANH-TIRAMISU',  'Bánh Tiramisu',             'CAT-BANH',   45000, 'packaged',  'cái',  NULL),
-    ('NUOC-SUOI',      'Nước Suối Đóng Chai 500ml', 'CAT-NUOC',   12000, 'packaged',  'chai', 500)
-) AS v(code, name, cat_code, price, ptype, unit, volume)
+    ('CF-MILK',         'Cà Phê Sữa Đậm Vị',         'CAT-CF',     29000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?w=600&auto=format&fit=crop&q=80'),
+    ('TEA-PEACH',       'Trà Đào Cam Sả',            'CAT-TRA',    35000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=600&auto=format&fit=crop&q=80'),
+    ('CF-DEN',         'Cà Phê Đen Đá',             'CAT-CF',     25000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1517701604599-bb29b565090c?w=600&auto=format&fit=crop&q=80'),
+    ('CF-BACXIU',      'Bạc Xỉu',                   'CAT-CF',     32000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1572442388796-11668a67e53d?w=600&auto=format&fit=crop&q=80'),
+    ('TEA-VAI',        'Trà Vải Hoa Hồng',          'CAT-TRA',    38000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?w=600&auto=format&fit=crop&q=80'),
+    ('TS-TRUYENTHONG', 'Trà Sữa Truyền Thống',      'CAT-TRASUA', 35000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1558857563-b371033873b8?w=600&auto=format&fit=crop&q=80'),
+    ('TS-MATCHA',      'Trà Sữa Matcha',            'CAT-TRASUA', 42000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?w=600&auto=format&fit=crop&q=80'),
+    ('DX-CHOCO',       'Chocolate Đá Xay',          'CAT-DAXAY',  49000, 'processed', 'ly',   NULL, 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=600&auto=format&fit=crop&q=80'),
+    ('BANH-CROISSANT', 'Bánh Croissant Bơ',         'CAT-BANH',   30000, 'packaged',  'cái',  NULL, 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?w=600&auto=format&fit=crop&q=80'),
+    ('BANH-TIRAMISU',  'Bánh Tiramisu',             'CAT-BANH',   45000, 'packaged',  'cái',  NULL, 'https://images.unsplash.com/photo-1571877227200-a0d98ea607e9?w=600&auto=format&fit=crop&q=80'),
+    ('NUOC-SUOI',      'Nước Suối Đóng Chai 500ml', 'CAT-NUOC',   12000, 'packaged',  'chai', 500,  'https://images.unsplash.com/photo-1560023907-5f339617ea30?w=600&auto=format&fit=crop&q=80')
+) AS v(code, name, cat_code, price, ptype, unit, volume, image_url)
 JOIN category c ON c.category_code = v.cat_code;
 
 INSERT INTO product_size (product_id, size_name, size_code, extra_price, ingredient_percentage)
@@ -1492,10 +1527,11 @@ LEFT JOIN supplier s ON s.supplier_code = v.sup_code;
 
 INSERT INTO inventory_import_ticket (
     ticket_code, branch_id, import_time, employee_id, confirmed_by_id,
-    supplier_name_snapshot, employee_name_snapshot, total_amount, payment_status, processing_status, note
+    supplier_name_snapshot, employee_name_snapshot, total_amount, is_opening_stock,
+    payment_status, processing_status, note
 )
 SELECT v.ticket_code, b.branch_id, CURRENT_TIMESTAMP, e.employee_id, e.employee_id,
-       'Nhà cung cấp seed menu', e.full_name, 0, 'PAID', 'completed',
+       'Nhà cung cấp seed menu', e.full_name, 0, TRUE, 'PAID', 'completed',
        'Bổ sung tồn đầu kỳ nguyên liệu, bán thành phẩm và sản phẩm để phục vụ menu.'
 FROM (VALUES
     ('IT-MENU-DA-001', 'CN-DITAN', 'NV-MANAGER-DIAN'),
@@ -1732,12 +1768,12 @@ JOIN semi_product sp ON sp.semi_product_code = q.semi_product_code;
 
 -- 12.10. Disposals, Audits & Operating Expenses
 INSERT INTO inventory_disposal_ticket (ticket_code, branch_id, disposal_time, employee_id, created_by_role, confirmed_by_id,
-    shift_id, reason, note, processing_status)
-SELECT v.code, b.branch_id, v.dt::timestamptz, e.employee_id, 'STAFF', cf.employee_id, ws.shift_id, v.reason, v.note, v.status
+    shift_id, reason, evidence_image_url, note, processing_status)
+SELECT v.code, b.branch_id, v.dt::timestamptz, e.employee_id, 'STAFF', cf.employee_id, ws.shift_id, v.reason, v.img_url, v.note, v.status
 FROM (VALUES
-    ('IDT-DA-261124-001', 'CN-DITAN', '2026-11-24 21:30:00+07', 'NV-BARISTA-01',    'NV-MANAGER-DIAN', 'WS-DA-261124-S', 'Bánh hết hạn trong ngày và đổ vỡ hộp sữa tươi', 'Đã chụp ảnh bằng chứng', 'completed'),
-    ('IDT-Q5-261124-001', 'CN-Q5',    '2026-11-24 11:20:00+07', 'NV-BARISTA-Q5-01', 'NV-MANAGER-Q5',   'WS-Q5-261124-S', 'Làm đổ khay trân châu khi chuẩn bị',            'Ghi nhận cảnh báo lần 1', 'recordedWarning')
-) AS v(code, branch_code, dt, emp_code, conf_code, shift_code, reason, note, status)
+    ('IDT-DA-261124-001', 'CN-DITAN', '2026-11-24 21:30:00+07', 'NV-BARISTA-01',    'NV-MANAGER-DIAN', 'WS-DA-261124-S', 'Bánh hết hạn trong ngày và đổ vỡ hộp sữa tươi', 'https://images.unsplash.com/photo-1584820927498-cfe5211fd8bf?w=600&auto=format&fit=crop&q=80', 'Đã chụp ảnh bằng chứng', 'completed'),
+    ('IDT-Q5-261124-001', 'CN-Q5',    '2026-11-24 11:20:00+07', 'NV-BARISTA-Q5-01', 'NV-MANAGER-Q5',   'WS-Q5-261124-S', 'Làm đổ khay trân châu khi chuẩn bị',            'https://images.unsplash.com/photo-1551024575-63b371033873b8?w=600&auto=format&fit=crop&q=80', 'Ghi nhận cảnh báo lần 1', 'recordedWarning')
+) AS v(code, branch_code, dt, emp_code, conf_code, shift_code, reason, img_url, note, status)
 JOIN branch   b  ON b.branch_code   = v.branch_code
 JOIN employee e  ON e.employee_code = v.emp_code
 JOIN employee cf ON cf.employee_code = v.conf_code

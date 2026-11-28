@@ -443,6 +443,7 @@ export default function WarehouseTransfer() {
                             <div key={item.detailId} style={{ padding: '9px 11px', border: '1px solid #e2e8f0', borderRadius: 7, background: '#fff' }}>
                               <strong style={{ fontSize: 12, color: '#334155' }}>{item.itemName}</strong>
                               <div style={{ marginTop: 3, color: '#64748b', fontSize: 11 }}>{item.batchCode} · HSD {item.expiryDate.slice(0, 10)}</div>
+                              {item.receivedBatchCode && <div style={{ marginTop: 3, color: '#0f766e', fontSize: 11 }}>Lô mới tại cửa hàng: {item.receivedBatchCode}</div>}
                               <div style={{ marginTop: 4, color: '#047857', fontSize: 12, fontWeight: 700 }}>{toNumber(item.quantity)} {item.unit}</div>
                             </div>
                           ))}

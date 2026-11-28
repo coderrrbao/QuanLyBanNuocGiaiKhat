@@ -54,6 +54,12 @@
   line-height: 1.5;
 }
 
+.field-validation-error {
+  border-color: #ef4444 !important;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.12);
+  outline: none;
+}
+
 .pos-toast-dismiss {
   padding: 0 2px;
   border: 0;

@@ -27,7 +27,7 @@ export type InventoryBatchRecord = {
   batchCode: string
   branchId: number
   branchName: string
-  ticketId: number
+  ticketId: number | null
   ticketCode: string
   supplierId: number | null
   supplierName: string

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useToast } from '../components/ToastProvider'
-import { branch as branchApi, ingredient as ingredientApi, inventoryTickets, product as productApi, supplier as supplierApi } from '../lib/api'
+import { branch as branchApi, ingredient as ingredientApi, inventoryTickets, product as productApi, supplier as supplierApi, supplierItems as supplierItemsApi } from '../lib/api'
 import type { Store } from '../data/mockData'
 import type { IngredientRecord } from '../lib/api/ingredient'
 import type { ProductRecord } from '../lib/api/product'
 import type { SupplierRecord } from '../lib/api/supplier'
+import type { SupplierItemRecord } from '../lib/api/resource'
 import type { ImportBatchInput, ImportTicket } from '../lib/api/inventoryTickets'
 
 type ImportFormRow = {
@@ -55,6 +56,7 @@ export default function Import() {
   const [ingredients, setIngredients] = useState<IngredientRecord[]>([])
   const [products, setProducts] = useState<ProductRecord[]>([])
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([])
+  const [supplierItemRecords, setSupplierItemRecords] = useState<SupplierItemRecord[]>([])
   const [tickets, setTickets] = useState<ImportTicket[]>([])
   const [branchId, setBranchId] = useState('')
   const [supplierId, setSupplierId] = useState('')
@@ -71,7 +73,22 @@ export default function Import() {
   const [error, setError] = useState('')
 
   const activeBranches = branches.filter(branch => branch.status === 'active')
-  const activeProducts = products.filter(product => product.processingStatus === 'active')
+  const activeProducts = products.filter(
+    product => product.processingStatus === 'active' && product.productType === 'packaged',
+  )
+  const selectedSupplierItems = supplierId
+    ? supplierItemRecords.filter(item => item.supplierId === Number(supplierId))
+    : null
+  const availableIngredients = selectedSupplierItems
+    ? ingredients.filter(ingredient => selectedSupplierItems.some(
+      item => item.itemType === 'INGREDIENT' && item.ingredientId === ingredient.ingredientId,
+    ))
+    : ingredients
+  const availableProducts = selectedSupplierItems
+    ? activeProducts.filter(product => selectedSupplierItems.some(
+      item => item.itemType === 'PRODUCT' && item.productId === product.productId,
+    ))
+    : activeProducts
   const filteredTickets = useMemo(() => tickets.filter(ticket => {
     const matchesBranch = filterBranch === 'all' || ticket.branchId === Number(filterBranch)
     const query = search.trim().toLocaleLowerCase('vi')
@@ -85,11 +102,12 @@ export default function Import() {
       setIsLoading(true)
       setError('')
       try {
-        const [branchResult, ingredientRecords, productRecords, supplierRecords, importTickets] = await Promise.all([
+        const [branchResult, ingredientRecords, productRecords, supplierRecords, supplierItems, importTickets] = await Promise.all([
           branchApi.findAll({ limit: 1000 }),
           ingredientApi.findAll(),
           productApi.findAll(),
           supplierApi.findAll(),
+          supplierItemsApi.findAll(),
           inventoryTickets.findImportTickets(),
         ])
         const activeBranchRecords = branchResult.data.filter(branch => branch.status === 'active')
@@ -101,6 +119,7 @@ export default function Import() {
         setIngredients(ingredientRecords)
         setProducts(productRecords)
         setSuppliers(supplierRecords)
+        setSupplierItemRecords(supplierItems)
         setTickets(importTickets)
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu nhập kho.')
@@ -135,6 +154,21 @@ export default function Import() {
     }))
   }
 
+  const changeSupplier = (nextSupplierId: string) => {
+    setSupplierId(nextSupplierId)
+    if (!nextSupplierId) return
+    const allowedItems = supplierItemRecords.filter(item => item.supplierId === Number(nextSupplierId))
+    setRows(previous => previous.map(row => {
+      const itemId = Number(row.itemId)
+      const isAvailable = allowedItems.some(item => item.itemType === row.itemType && (
+        row.itemType === 'INGREDIENT'
+          ? item.ingredientId === itemId
+          : item.productId === itemId
+      ))
+      return isAvailable ? row : { ...row, batchId: undefined, itemId: '', unitCost: '' }
+    }))
+  }
+
   const totalAmount = rows.reduce((sum, row) => sum + toNumber(row.quantity) * toNumber(row.unitCost), 0)
 
   const reloadTickets = async () => {
@@ -152,17 +186,39 @@ export default function Import() {
       const quantity = Number(row.quantity)
       const unitCost = Number(row.unitCost)
       const ingredient = row.itemType === 'INGREDIENT'
-        ? ingredients.find(item => item.ingredientId === itemId)
+        ? availableIngredients.find(item => item.ingredientId === itemId)
         : undefined
       const product = row.itemType === 'PRODUCT'
-        ? activeProducts.find(item => item.productId === itemId)
+        ? availableProducts.find(item => item.productId === itemId)
         : undefined
       if ((!ingredient && !product) || !row.expiryDate) {
-        setError(`Dòng ${index + 1}: chọn mặt hàng hợp lệ và nhập hạn sử dụng.`)
+        const message = `Dòng ${index + 1}: chọn mặt hàng hợp lệ và nhập hạn sử dụng.`
+        setError(message)
+        showToast(message, 'error')
         return
       }
       if (!Number.isFinite(quantity) || quantity <= 0 || !row.unitCost.trim() || !Number.isFinite(unitCost) || unitCost < 0) {
-        setError(`Dòng ${index + 1}: số lượng phải lớn hơn 0 và đơn giá không được âm.`)
+        const message = `Dòng ${index + 1}: số lượng phải lớn hơn 0 và đơn giá không được âm.`
+        setError(message)
+        showToast(message, 'error')
+        return
+      }
+      if (row.manufacturedDate && row.expiryDate && row.manufacturedDate >= row.expiryDate) {
+        const message = `Dòng ${index + 1}: ngày sản xuất phải nhỏ hơn hạn sử dụng.`
+        setError(message)
+        showToast(message, 'error')
+        return
+      }
+      if (row.importDate && row.manufacturedDate && row.manufacturedDate > row.importDate) {
+        const message = `Dòng ${index + 1}: ngày sản xuất không được sau ngày nhập.`
+        setError(message)
+        showToast(message, 'error')
+        return
+      }
+      if (row.importDate && row.expiryDate && row.expiryDate <= row.importDate) {
+        const message = `Dòng ${index + 1}: hạn sử dụng phải sau ngày nhập.`
+        setError(message)
+        showToast(message, 'error')
         return
       }
       preparedRows.push({
@@ -295,11 +351,16 @@ export default function Import() {
             </select>
           </label>
           <label style={labelStyle}>Nhà cung cấp
-            <select value={supplierId} onChange={event => setSupplierId(event.target.value)} style={inputStyle}>
+            <select value={supplierId} onChange={event => changeSupplier(event.target.value)} style={inputStyle}>
               <option value="">Không chọn</option>
               {suppliers.map(supplier => <option key={supplier.supplierId} value={supplier.supplierId}>{supplier.supplierCode} · {supplier.supplierName}</option>)}
             </select>
           </label>
+          {supplierId && selectedSupplierItems?.length === 0 && (
+            <p role="status" style={{ margin: 0, alignSelf: 'center', color: '#b45309', fontSize: 12 }}>
+              Nhà cung cấp chưa được khai báo mặt hàng. Hãy bổ sung tại mục Nhà cung cấp.
+            </p>
+          )}
           <label style={labelStyle}>Ghi chú
             <input value={note} onChange={event => setNote(event.target.value)} placeholder="Ghi chú phiếu nhập" style={inputStyle} />
           </label>
@@ -323,15 +384,29 @@ export default function Import() {
                       <select value={row.itemId} onChange={event => setRow(index, { itemId: event.target.value })} style={{ ...compactInput, minWidth: 210 }}>
                         <option value="">Chọn mặt hàng</option>
                         {row.itemType === 'INGREDIENT'
-                          ? ingredients.map(item => <option key={item.ingredientId} value={item.ingredientId}>{item.ingredientCode} · {item.ingredientName}</option>)
-                          : activeProducts.map(item => <option key={item.productId} value={item.productId}>{item.productCode} · {item.productName}</option>)}
+                          ? availableIngredients.map(item => <option key={item.ingredientId} value={item.ingredientId}>{item.ingredientCode} · {item.ingredientName}</option>)
+                          : availableProducts.map(item => <option key={item.productId} value={item.productId}>{item.productCode} · {item.productName}</option>)}
                       </select>
                     </td>
-                    <td style={tdStyle}><input type="number" min="0.01" step="0.01" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
-                    <td style={tdStyle}><input type="number" min="0" step="0.01" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
-                    <td style={tdStyle}><input type="date" value={row.importDate} onChange={event => setRow(index, { importDate: event.target.value })} style={compactInput} /></td>
-                    <td style={tdStyle}><input type="date" value={row.manufacturedDate} onChange={event => setRow(index, { manufacturedDate: event.target.value })} style={compactInput} /></td>
-                    <td style={tdStyle}><input type="date" value={row.expiryDate} onChange={event => setRow(index, { expiryDate: event.target.value })} style={compactInput} /></td>
+                    <td style={tdStyle}><input type="number" min="1" step="1" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
+                    <td style={tdStyle}><input type="number" min="0" step="1" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
+                    <td style={tdStyle}><input type="date" aria-label={`Ngày nhập dòng ${index + 1}`} value={row.importDate} onChange={event => {
+                      const importDate = event.target.value
+                      setRow(index, { importDate })
+                      if (importDate && row.expiryDate && row.expiryDate <= importDate) showToast(`Dòng ${index + 1}: hạn sử dụng phải sau ngày nhập.`, 'error')
+                    }} style={compactInput} /></td>
+                    <td style={tdStyle}><input type="date" aria-label={`Ngày sản xuất dòng ${index + 1}`} value={row.manufacturedDate} onChange={event => {
+                      const manufacturedDate = event.target.value
+                      setRow(index, { manufacturedDate })
+                      if (manufacturedDate && row.importDate && manufacturedDate > row.importDate) showToast(`Dòng ${index + 1}: ngày sản xuất không được sau ngày nhập.`, 'error')
+                      if (manufacturedDate && row.expiryDate && manufacturedDate >= row.expiryDate) showToast(`Dòng ${index + 1}: ngày sản xuất phải nhỏ hơn hạn sử dụng.`, 'error')
+                    }} style={compactInput} /></td>
+                    <td style={tdStyle}><input type="date" aria-label={`Hạn sử dụng dòng ${index + 1}`} value={row.expiryDate} onChange={event => {
+                      const expiryDate = event.target.value
+                      setRow(index, { expiryDate })
+                      if (expiryDate && row.manufacturedDate && expiryDate <= row.manufacturedDate) showToast(`Dòng ${index + 1}: hạn sử dụng phải sau ngày sản xuất.`, 'error')
+                      if (expiryDate && row.importDate && expiryDate <= row.importDate) showToast(`Dòng ${index + 1}: hạn sử dụng phải sau ngày nhập.`, 'error')
+                    }} style={compactInput} /></td>
                     <td style={tdStyle}><button onClick={() => setRows(previous => previous.length > 1 ? previous.filter((_, rowIndex) => rowIndex !== index) : previous)} disabled={rows.length === 1} style={{ border: 0, background: 'transparent', color: '#dc2626', cursor: 'pointer' }}>Xóa</button></td>
                   </tr>
                 )
@@ -367,7 +442,11 @@ export default function Import() {
               return (
                 <article key={ticket.ticketId} style={cardStyle}>
                   <button onClick={() => void toggleTicket(ticket)} style={ticketHeaderStyle}>
-                    <span><strong>{ticket.ticketCode}</strong><span style={{ marginLeft: 9, color: '#64748b', fontWeight: 400 }}>{ticket.branchName} · {formatDateTime(ticket.importTime)}</span></span>
+                    <span>
+                      <strong>{ticket.ticketCode}</strong>
+                      {ticket.isOpeningStock && <span style={{ marginLeft: 8, padding: '2px 6px', borderRadius: 4, background: '#fef3c7', color: '#92400e', fontSize: 10, fontWeight: 700 }}>Tồn đầu kỳ</span>}
+                      <span style={{ marginLeft: 9, color: '#64748b', fontWeight: 400 }}>{ticket.branchName} · {formatDateTime(ticket.importTime)}</span>
+                    </span>
                     <span style={{ display: 'flex', gap: 12, color: '#475569' }}><span>{ticket.supplierName}</span><strong>{formatCurrency(ticket.totalAmount)}</strong></span>
                   </button>
                   {ticket.processingStatus === 'completed' && (

@@ -24,7 +24,15 @@ export class InventoryTransferController {
   constructor(private readonly transferService: InventoryTransferService) {}
 
   @Get()
-  findTickets(@Query('branchId') branchId?: string) {
+  @Authorize('ADMIN', 'MANAGER')
+  findTickets(
+    @Query('branchId') branchId: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    if (identity.roleCode === 'MANAGER') {
+      return this.transferService.findTickets(identity.branchId, true);
+    }
     if (branchId === undefined) return this.transferService.findTickets();
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
@@ -34,8 +42,16 @@ export class InventoryTransferController {
   }
 
   @Get(':id')
-  getTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.transferService.getTicketById(id);
+  @Authorize('ADMIN', 'MANAGER')
+  getTicket(
+    @Param('id', ParseIntPipe) id: number,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const identity = getAdminIdentity(request);
+    return this.transferService.getTicketById(
+      id,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
   }
 
   @Post()
@@ -66,11 +82,16 @@ export class InventoryTransferController {
   }
 
   @Post(':id/receive')
+  @Authorize('ADMIN', 'MANAGER')
   receiveTicket(
     @Param('id', ParseIntPipe) id: number,
     @Req() request: AuthenticatedRequest,
   ) {
-    const { employeeId } = getAdminIdentity(request);
-    return this.transferService.receiveTicket(id, employeeId);
+    const identity = getAdminIdentity(request);
+    return this.transferService.receiveTicket(
+      id,
+      identity.employeeId,
+      identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
+    );
   }
 }

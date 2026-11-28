@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useToast } from '../components/ToastProvider'
 import { counterInventory, inventory } from '../lib/api'
 import type { InventoryStockRecord } from '../lib/api/inventory'
 import type { CounterInventoryBatchRecord, CounterInventoryStockRecord } from '../lib/api/counterInventory'
@@ -83,6 +84,8 @@ function mapCounterLog(record: CounterInventoryBatchRecord): CounterExportLog {
 }
 
 export default function ShopStock({ branchId, branchName = '', onAudit, readOnly = false }: Props) {
+  const showToast = useToast()
+
   // 1. Tab Khu vực Kho (Kho Cửa Hàng vs Kho Quầy vs Nhật Ký Xuất Nội Bộ)
   const [locationTab, setLocationTab] = useState<StorageLocation>('backStorage')
   
@@ -211,6 +214,7 @@ export default function ShopStock({ branchId, branchName = '', onAudit, readOnly
         itemId: selectedItemForExport.itemId,
         quantity: qty,
       })
+      showToast(`Đã xuất ${qty.toLocaleString('vi-VN')} ${selectedItemForExport.unit} ${selectedItemForExport.name} ra kho quầy.`)
       setIsExportModalOpen(false)
       setSelectedItemForExport(null)
       setExportQty('1')

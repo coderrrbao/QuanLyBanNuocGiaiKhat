@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import * as XLSX from 'xlsx'
 import {
-  authStore,
   invoice,
   type AdminInvoiceDetail,
   type AdminInvoiceRecord,
@@ -99,8 +98,7 @@ export default function Invoices({
     setSubmitting(true)
     setError('')
     try {
-      const identity = authStore.getIdentity()
-      await invoice.cancel(cancelInvoice.invoiceCode, reason.trim(), identity?.employeeId)
+      await invoice.cancel(cancelInvoice.invoiceCode, reason.trim())
       setCancelInvoice(null)
       setReason('')
       await load()

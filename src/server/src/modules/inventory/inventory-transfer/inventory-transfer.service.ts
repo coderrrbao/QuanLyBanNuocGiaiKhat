@@ -7,12 +7,12 @@ import { InventoryTransferRepository } from './inventory-transfer.repository.js'
 export class InventoryTransferService {
   constructor(private readonly repository: InventoryTransferRepository) {}
 
-  findTickets(branchId?: number) {
-    return this.repository.findTickets(branchId);
+  findTickets(branchId?: number, destinationOnly = false) {
+    return this.repository.findTickets(branchId, destinationOnly);
   }
 
-  getTicketById(id: number) {
-    return this.repository.getTicketById(id);
+  getTicketById(id: number, destinationBranchId?: number) {
+    return this.repository.getTicketById(id, destinationBranchId);
   }
 
   createTicket(input: CreateTransferTicketDto, employeeId: number | null) {
@@ -49,7 +49,7 @@ export class InventoryTransferService {
     return this.repository.dispatchTicket(id);
   }
 
-  receiveTicket(id: number, employeeId: number | null) {
-    return this.repository.receiveTicket(id, employeeId);
+  receiveTicket(id: number, employeeId: number | null, destinationBranchId?: number) {
+    return this.repository.receiveTicket(id, employeeId, destinationBranchId);
   }
 }

@@ -12,9 +12,9 @@ const batchSelect = `
          ib.branch_id AS "branchId",
          b.branch_name AS "branchName",
          ib.ticket_id AS "ticketId",
-         t.ticket_code AS "ticketCode",
+         COALESCE(t.ticket_code, transfer_ticket.transfer_code) AS "ticketCode",
          t.supplier_id AS "supplierId",
-         t.supplier_name_snapshot AS "supplierName",
+         COALESCE(t.supplier_name_snapshot, 'Điều chuyển nội bộ') AS "supplierName",
          ib.item_type AS "itemType",
          ib.product_id AS "productId",
          ib.ingredient_id AS "ingredientId",
@@ -31,7 +31,11 @@ const batchSelect = `
          ib.updated_at AS "updatedAt"
     FROM inventory_batch ib
     JOIN branch b ON b.branch_id = ib.branch_id
-    JOIN inventory_import_ticket t ON t.ticket_id = ib.ticket_id`;
+    LEFT JOIN inventory_import_ticket t ON t.ticket_id = ib.ticket_id
+    LEFT JOIN inventory_transfer_detail transfer_detail
+      ON transfer_detail.transfer_detail_id = ib.source_transfer_detail_id
+    LEFT JOIN inventory_transfer_ticket transfer_ticket
+      ON transfer_ticket.transfer_id = transfer_detail.transfer_id`;
 
 @Injectable()
 export class InventoryBatchRepository {

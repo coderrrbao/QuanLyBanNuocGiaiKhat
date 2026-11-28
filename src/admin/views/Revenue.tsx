@@ -11,6 +11,7 @@ import {
   type EmployeeRecord,
   type ImportTicket,
 } from '../lib/api'
+import { estimatedShiftHours, shiftsExceeding12Hours } from '../lib/payroll-estimate'
 
 type Tab = 'overview' | 'purchase' | 'staff' | 'opex'
 
@@ -92,21 +93,35 @@ export default function Revenue({
     .reduce((sum, item) => sum + Number(item.finalAmount), 0)
 
   const laborExpenses = expenses.filter(item =>
+    !item.deletedAt &&
     /lương|salary|nhân sự|thưởng|phụ cấp/i.test(`${item.title} ${item.expenseCategory}`),
   )
-  const laborCost = laborExpenses.reduce((sum, item) => sum + Number(item.amount), 0)
   const operationalExpenses = expenses.filter(item =>
     !item.deletedAt && !laborExpenses.some(laborExpense => laborExpense.expenseId === item.expenseId),
   )
   const opexTotal = operationalExpenses.reduce((sum, item) => sum + Number(item.amount), 0)
   const filteredImports = imports.filter(item => {
     const date = dateOnly(item.importTime)
-    return item.processingStatus === 'completed'
+    return !item.isOpeningStock
+      && item.processingStatus === 'completed'
       && (!fromDate || date >= fromDate)
       && (!toDate || date <= toDate)
   })
   const purchaseTotal = filteredImports.reduce((sum, item) => sum + Number(item.totalAmount), 0)
   const laborEmployeeRows = employees.filter(item => !storeId || item.branchId === storeId)
+  const laborReportRows = laborEmployeeRows.map(item => {
+    const employeeShifts = shifts.filter(shift => shift.employeeId === item.employeeId)
+    const hours = employeeShifts.reduce((sum, shift) => sum + estimatedShiftHours(shift), 0)
+    return {
+      item,
+      employeeShifts,
+      hours,
+      estimatedCost: item.hourlyWage === null ? null : hours * Number(item.hourlyWage),
+    }
+  })
+  const estimatedLaborCost = laborReportRows.reduce((sum, row) => sum + (row.estimatedCost ?? 0), 0)
+  const unconfiguredWageCount = laborReportRows.filter(row => row.hours > 0 && row.estimatedCost === null).length
+  const longShifts = shiftsExceeding12Hours(shifts)
 
   const groupedExpenses = useMemo(() => {
     const map = new Map<string, number>()
@@ -128,7 +143,7 @@ export default function Revenue({
     OTHER: 'Khác',
   }
 
-  const estimatedOperatingCost = purchaseTotal + opexTotal + laborCost
+  const estimatedOperatingCost = purchaseTotal + opexTotal + estimatedLaborCost
   const estimatedProfit = netRevenue - estimatedOperatingCost
 
   const tabs: Array<{ id: Tab; label: string }> = [
@@ -206,7 +221,7 @@ export default function Revenue({
                   <ReportLine label="Giảm giá & voucher" value={-discount} danger />
                   <ReportLine label="Doanh thu thực nhận" value={netRevenue} emphasize />
                   <ReportLine label="Chi mua hàng" value={-purchaseTotal} danger />
-                  <ReportLine label="Chi nhân viên" value={-laborCost} danger />
+                  <ReportLine label="Chi nhân viên (ước tính)" value={-estimatedLaborCost} danger />
                   <ReportLine label="Chi phí vận hành" value={-opexTotal} danger />
                   <ReportLine label="Ước tính kết quả" value={estimatedProfit} emphasize={estimatedProfit >= 0} />
                 </ReportCard>
@@ -249,17 +264,16 @@ export default function Revenue({
                 <ReportCard title="Nhân sự & ca làm">
                   <ReportLine label="Nhân viên trong phạm vi" value={laborEmployeeRows.length} currency={false} />
                   <ReportLine label="Ca làm ghi nhận" value={shifts.length} currency={false} />
-                  <ReportLine label="Chi phí nhân sự ghi nhận" value={laborCost} emphasize />
+                  <ReportLine label="Chi phí lương ước tính theo ca" value={estimatedLaborCost} emphasize />
                 </ReportCard>
               </div>
-              <Table headers={['Nhân viên', 'Mã nhân viên', 'Chi nhánh', 'Vai trò', 'Số ca', 'Giờ làm ước tính']}>
-                {laborEmployeeRows.map(item => {
-                  const employeeShifts = shifts.filter(shift => shift.employeeId === item.employeeId)
-                  const hours = employeeShifts.reduce((sum, shift) => {
-                    if (!shift.closeTime) return sum + 8
-                    const duration = (new Date(shift.closeTime).getTime() - new Date(shift.openTime).getTime()) / 3600000
-                    return sum + (duration > 0 ? duration : 8)
-                  }, 0)
+              {longShifts.length > 0 && (
+                <div role="status" style={{ marginBottom: 12, padding: '10px 12px', background: '#fffbeb', color: '#92400e', borderRadius: 8, fontSize: 12.5 }}>
+                  Có {longShifts.length} ca vượt 12 giờ; báo cáo vẫn tính giờ thực tế. Kiểm tra thời điểm đóng ca: {longShifts.map(shift => `${shift.shiftCode} (${shift.employeeName || 'chưa rõ nhân viên'}, ${estimatedShiftHours(shift).toFixed(1)} giờ)`).join(', ')}.
+                </div>
+              )}
+              <Table headers={['Nhân viên', 'Mã nhân viên', 'Chi nhánh', 'Vai trò', 'Số ca', 'Giờ làm ước tính', 'Lương/giờ', 'Lương ước tính']}>
+                {laborReportRows.map(({ item, employeeShifts, hours, estimatedCost }) => {
                   return (
                     <tr key={item.employeeId}>
                       <td style={{ fontWeight: 700 }}>{item.fullName}</td>
@@ -268,14 +282,19 @@ export default function Revenue({
                       <td>{item.roleId === null ? 'Chưa phân vai trò' : `Mã vai trò ${item.roleId}`}</td>
                       <td className="mono">{employeeShifts.length}</td>
                       <td className="mono">{hours.toFixed(1)} giờ</td>
+                      <td className="mono">{item.hourlyWage === null ? 'Chưa cấu hình' : money(item.hourlyWage)}</td>
+                      <td className="mono">{estimatedCost === null ? 'Chưa cấu hình' : money(estimatedCost)}</td>
                     </tr>
                   )
                 })}
-                {laborEmployeeRows.length === 0 && <Empty colSpan={6} text="Chưa có nhân viên trong phạm vi." />}
+                {laborReportRows.length === 0 && <Empty colSpan={8} text="Chưa có nhân viên trong phạm vi." />}
               </Table>
-              {laborCost === 0 && (
-                <div style={{ marginTop: 12, padding: '10px 12px', background: '#eff6ff', color: '#1d4ed8', borderRadius: 8, fontSize: 12.5 }}>
-                  Chưa có bút toán chi phí nhân sự/lương trong dữ liệu vận hành. Báo cáo vẫn thống kê số ca và giờ làm từ database.
+              <div style={{ marginTop: 12, padding: '10px 12px', background: '#eff6ff', color: '#1d4ed8', borderRadius: 8, fontSize: 12.5 }}>
+                Lương được tính tự động từ giờ làm × lương/giờ đã cấu hình; ca chưa đóng tạm tính 8 giờ. Không cần tạo hoặc duyệt bút toán lương.
+              </div>
+              {unconfiguredWageCount > 0 && (
+                <div role="status" style={{ marginTop: 12, padding: '10px 12px', background: '#fffbeb', color: '#92400e', borderRadius: 8, fontSize: 12.5 }}>
+                  {unconfiguredWageCount} nhân viên có ca làm nhưng chưa được cấu hình lương theo giờ; chi phí ước tính chưa bao gồm các nhân viên này.
                 </div>
               )}
             </>

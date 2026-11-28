@@ -62,14 +62,10 @@ export const invoice = {
   findByCode(invoiceCode: string) {
     return apiRequest<AdminInvoiceDetail>(`invoice/${encodeURIComponent(invoiceCode)}`)
   },
-  cancel(invoiceCode: string, reason: string, cancelledById?: number | null) {
-    return apiRequest<AdminInvoiceRecord>(`invoice/${encodeURIComponent(invoiceCode)}`, {
-      method: 'PUT',
-      body: JSON.stringify({
-        processingStatus: 'cancelled',
-        cancelReason: reason,
-        cancelledById: cancelledById ?? undefined,
-      }),
+  cancel(invoiceCode: string, reason: string) {
+    return apiRequest<AdminInvoiceRecord>(`invoice/${encodeURIComponent(invoiceCode)}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
     })
   },
 }

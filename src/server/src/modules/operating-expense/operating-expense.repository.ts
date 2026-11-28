@@ -188,10 +188,10 @@ export class OperatingExpenseRepository {
            reviewed_at
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, COALESCE($8::date, CURRENT_DATE),
-           $9, $10, $11, $12, $13, $14, $15,
-           CASE WHEN $13 = 'APPROVED' THEN $14 ELSE NULL END,
-           CASE WHEN $13 = 'APPROVED' THEN $15 ELSE NULL END,
-           CASE WHEN $13 = 'APPROVED' THEN CURRENT_TIMESTAMP ELSE NULL END
+           $9, $10, $11, $12, $13::varchar, $14::int, $15::varchar,
+           CASE WHEN $13::varchar = 'APPROVED' THEN $14::int ELSE NULL END,
+           CASE WHEN $13::varchar = 'APPROVED' THEN $15::varchar ELSE NULL END,
+           CASE WHEN $13::varchar = 'APPROVED' THEN CURRENT_TIMESTAMP ELSE NULL END
          )
          RETURNING expense_id AS "expenseId"`,
         [

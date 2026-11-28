@@ -80,8 +80,10 @@ export const managerViewIds = new Set([
   'operating-expenses',
   'shifts',
   'shop-stock',
+  'transfer-confirm',
   'inventory',
   'counter-inventory-audit',
+  'disposal',
 ])
 
 const managerSections: { label: string; emoji: string; items: NavItem[] }[] = [
@@ -101,12 +103,14 @@ const managerSections: { label: string; emoji: string; items: NavItem[] }[] = [
     ],
   },
   {
-    label: 'Kho tại quán',
+    label: 'Quản lý kho chi nhánh',
     emoji: '📦',
     items: [
-      { id: 'shop-stock', label: 'Kho cửa hàng & quầy', icon: '▤' },
+      { id: 'shop-stock', label: 'Tồn kho & cấp hàng ra quầy', icon: '▤' },
+      { id: 'transfer-confirm', label: 'Nhận hàng điều chuyển', icon: '⇄' },
       { id: 'inventory', label: 'Kiểm kê kho chi nhánh', icon: '≡' },
       { id: 'counter-inventory-audit', label: 'Kiểm kê kho quầy', icon: '≋' },
+      { id: 'disposal', label: 'Báo hủy kho & hao hụt', icon: '✕' },
     ],
   },
 ]
@@ -318,7 +322,7 @@ function NavContent({
           {managerMode ? 'Quản lý chi nhánh' : 'Nguyễn Văn Chủ'}
         </div>
         <div style={{ fontSize: 11, color: '#9ca3af' }}>
-          {managerMode ? 'Chỉ xem dữ liệu chi nhánh' : 'Chủ chuỗi · Toàn quyền'}
+          {managerMode ? 'Quyền trong chi nhánh được gán' : 'Chủ chuỗi · Toàn quyền'}
         </div>
         <button
           type="button"
@@ -443,9 +447,9 @@ export function BottomNav({ active, onNav, scope, managerMode }: {
     { id: 'invoices', label: 'Hóa đơn', icon: '▦' },
     { id: 'operating-expenses', label: 'Chi phí', icon: '₫' },
     { id: 'shifts', label: 'Ca làm', icon: '◷' },
-    { id: 'shop-stock', label: 'Kho quầy', icon: '▤' },
+    { id: 'shop-stock', label: 'Kho & cấp quầy', icon: '▤' },
+    { id: 'transfer-confirm', label: 'Nhận hàng', icon: '⇄' },
     { id: 'inventory', label: 'Kiểm kê', icon: '≡' },
-    { id: 'counter-inventory-audit', label: 'Kiểm kê quầy', icon: '≋' },
   ]
   const items = managerMode
     ? managerBottom

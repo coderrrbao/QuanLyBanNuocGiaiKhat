@@ -98,7 +98,7 @@ export default function TransferConfirm({ storeId, storeName }: { storeId: numbe
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 18, gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0 }}>Xác nhận điều chuyển kho</h1>
-          <p style={{ fontSize: 13, color: '#64748b', margin: '5px 0 0' }}>Kiểm tra phiếu đang vận chuyển và xác nhận hàng đã đến chi nhánh.</p>
+          <p style={{ fontSize: 13, color: '#64748b', margin: '5px 0 0' }}>Xác nhận nhận lô vào kho cửa hàng; sau đó có thể cấp tiếp từ kho cửa hàng sang kho quầy.</p>
         </div>
         <span style={{ padding: '6px 11px', borderRadius: 999, background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: 12, fontWeight: 700 }}>
           🏪 {storeName}
@@ -187,6 +187,7 @@ export default function TransferConfirm({ storeId, storeName }: { storeId: numbe
                             <div key={item.detailId} style={{ border: '1px solid #edf0f2', borderRadius: 8, background: '#fff', padding: '10px 12px' }}>
                               <div style={{ fontSize: 12, fontWeight: 700, color: '#334155' }}>{item.itemName}</div>
                               <div style={{ fontSize: 11, color: '#94a3b8', marginTop: 3 }}>{item.batchCode} · HSD {item.expiryDate.slice(0, 10)}</div>
+                              {item.receivedBatchCode && <div style={{ fontSize: 11, color: '#0f766e', marginTop: 3 }}>Lô mới tại cửa hàng: {item.receivedBatchCode}</div>}
                               <div style={{ fontSize: 13, color: '#0ea5a0', fontWeight: 800, marginTop: 4 }}>{Number(item.quantity).toLocaleString('vi-VN')} {item.unit}</div>
                             </div>
                           ))}

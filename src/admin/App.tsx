@@ -261,16 +261,28 @@ export default function App({ initialView = 'login' }: { initialView?: string })
       if (view === 'shifts') {
         return <Shifts storeId={managerBranchId} storeName={`Chi nhánh #${managerBranchId}`} />
       }
+      if (view === 'transfer-confirm') {
+        return <TransferConfirm
+          storeId={managerBranchId}
+          storeName={identity?.branchName ?? `Chi nhánh #${managerBranchId}`}
+        />
+      }
       if (view === 'shop-stock') {
         return <ShopTransfer
           branchId={managerBranchId}
-          branchName={`Chi nhánh #${managerBranchId}`}
-          readOnly
+          branchName={identity?.branchName ?? `Chi nhánh #${managerBranchId}`}
           onAudit={() => navigate('inventory')}
         />
       }
       if (view === 'inventory') {
-        return <Inventory storeId={managerBranchId} storeName={`Chi nhánh #${managerBranchId}`} />
+        return <Inventory storeId={managerBranchId} storeName={identity?.branchName ?? `Chi nhánh #${managerBranchId}`} />
+      }
+      if (view === 'disposal') {
+        return <Disposal
+          currentStoreId={managerBranchId}
+          currentStoreName={identity?.branchName ?? `Chi nhánh #${managerBranchId}`}
+          isHQMode={false}
+        />
       }
       return <OperatingExpenses branchId={managerBranchId} managerMode currentEmployeeId={identity?.employeeId ?? null} />
     }

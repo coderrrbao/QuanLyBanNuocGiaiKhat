@@ -2,18 +2,21 @@ import { useState, useMemo, useEffect } from 'react'
 import AdaptiveChart, { DataPoint } from '../components/AdaptiveChart'
 import {
   branch,
+  employee,
   invoice,
   inventory,
   inventoryTickets,
   operatingExpense,
   workShift,
   type AdminInvoiceRecord,
+  type EmployeeRecord,
   type InventoryStockRecord,
   type OperatingExpenseRecord,
   type WorkShiftRecord,
   type TopProductRecord,
 } from '../lib/api'
 import type { Store } from '../data/mockData'
+import { estimateHourlyPayroll, shiftsExceeding12Hours } from '../lib/payroll-estimate'
 
 function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
 function fmtM(n: number) { return (n / 1000000).toFixed(1) + 'tr' }
@@ -44,6 +47,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
   const [endDate, setEndDate] = useState<string>(today)
   const [showAllProducts, setShowAllProducts] = useState(false)
   const [branches, setBranches] = useState<Store[]>([])
+  const [employeeRows, setEmployeeRows] = useState<EmployeeRecord[]>([])
   const [invoiceRows, setInvoiceRows] = useState<AdminInvoiceRecord[]>([])
   const [shiftRows, setShiftRows] = useState<WorkShiftRecord[]>([])
   const [stockRows, setStockRows] = useState<InventoryStockRecord[]>([])
@@ -59,8 +63,9 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
     setDashboardError('')
     const load = async () => {
       try {
-        const [branchResult, invoices, shifts, expenses, imports, topProducts] = await Promise.all([
+        const [branchResult, employees, invoices, shifts, expenses, imports, topProducts] = await Promise.all([
           branch.findAll({ page: 1, limit: 1000 }),
+          employee.findAll(),
           invoice.findAll(),
           workShift.findAll({ fromDate: startDate, toDate: endDate }),
           operatingExpense.findAll({ fromDate: startDate, toDate: endDate, approvalStatus: 'APPROVED' }),
@@ -75,10 +80,14 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
         })
         const periodImports = imports.filter(item => {
           const date = item.importTime.slice(0, 10)
-          return item.processingStatus === 'completed' && date >= startDate && date <= endDate
+          return !item.isOpeningStock
+            && item.processingStatus === 'completed'
+            && date >= startDate
+            && date <= endDate
         })
         if (!active) return
         setBranches(branchResult.data)
+        setEmployeeRows(employees)
         setInvoiceRows(periodInvoices)
         setShiftRows(shifts)
         setExpenseRows(expenses.filter(item => !item.deletedAt))
@@ -137,7 +146,9 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
 
   const metrics = useMemo(() => {
     const totalRev = paidInvoices.reduce((sum, item) => sum + Number(item.finalAmount), 0)
-    const laborCost = expenseRows.filter(isStaffCost).reduce((sum, item) => sum + Number(item.amount), 0)
+    const payrollEstimate = estimateHourlyPayroll(shiftRows, employeeRows)
+    const longShiftCount = shiftsExceeding12Hours(shiftRows).length
+    const laborCost = payrollEstimate.amount
     const opexCost = expenseRows.filter(item =>
       !isStaffCost(item) && item.expenseCategory !== 'ownerWithdrawal',
     ).reduce((sum, item) => sum + Number(item.amount), 0)
@@ -158,11 +169,13 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
     const alerts = lowStock + expiringStock + pendingDifferences
     const totalCosts = purchaseTotal + laborCost + opexCost
     return {
-      totalRev, totalOrders, laborCost, opexCost, purchaseTotal, totalCosts,
+      totalRev, totalOrders, laborCost, longShiftCount,
+      unconfiguredWageShifts: payrollEstimate.unconfiguredShiftCount,
+      opexCost, purchaseTotal, totalCosts,
       cashAmount, bankAmount, classifiedPaymentTotal, cashInTill, openShifts,
       lowStock, expiringStock, pendingDifferences, alerts,
     }
-  }, [paidInvoices, expenseRows, shiftRows, stockRows, purchaseTotal])
+  }, [paidInvoices, employeeRows, expenseRows, shiftRows, stockRows, purchaseTotal])
 
   const branchPerf = branches.filter(item => item.type === 'retail' && item.status === 'active').map(item => {
     const branchInvoices = paidInvoices.filter(row => row.branchId === item.id)
@@ -289,7 +302,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <span style={{ fontSize: 11.5, fontWeight: 700, color: '#047857', textTransform: 'uppercase' }}>
-                TỔNG CHI PHÍ ĐÃ GHI NHẬN
+                TỔNG CHI PHÍ TRONG KỲ
               </span>
               <span style={{ fontSize: 11, background: '#f1f5f9', color: '#475569', fontWeight: 700, padding: '2px 8px', borderRadius: 6 }}>
                 Theo kỳ chọn
@@ -300,7 +313,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
             <div className="hq-dashboard__kpi-value" style={{ fontSize: 28, fontWeight: 900, color: '#b45309', margin: '8px 0 4px', letterSpacing: '-0.02em' }}>
               {fmt(metrics.totalCosts)}
             </div>
-            <div style={{ fontSize: 12, color: '#64748b' }}>Phiếu mua hàng hoàn tất và chi phí đã duyệt trong kỳ</div>
+            <div style={{ fontSize: 12, color: '#64748b' }}>Phiếu mua hoàn tất, lương theo giờ và chi phí vận hành đã duyệt trong kỳ</div>
           </div>
 
           {/* 3 DÒNG BÓC TÁCH CHI PHÍ */}
@@ -310,13 +323,23 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
               <strong style={{ color: '#1e293b', fontFamily: 'monospace' }}>{fmt(metrics.purchaseTotal)}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, background: '#eff6ff', padding: '6px 10px', borderRadius: 5 }}>
-              <span style={{ color: '#1d4ed8' }}>Chi phí nhân viên ghi nhận:</span>
+              <span style={{ color: '#1d4ed8' }}>Lương nhân viên theo giờ:</span>
               <strong style={{ color: '#1e40af', fontFamily: 'monospace' }}>{fmt(metrics.laborCost)}</strong>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, background: '#fffbeb', padding: '6px 10px', borderRadius: 5 }}>
               <span style={{ color: '#b45309' }}>Chi phí vận hành:</span>
               <strong style={{ color: '#92400e', fontFamily: 'monospace' }}>{fmt(metrics.opexCost)}</strong>
             </div>
+            {metrics.unconfiguredWageShifts > 0 && (
+              <div role="status" style={{ fontSize: 11, color: '#92400e' }}>
+                {metrics.unconfiguredWageShifts} ca chưa tính lương do chưa cấu hình lương/giờ.
+              </div>
+            )}
+            {metrics.longShiftCount > 0 && (
+              <div role="status" style={{ fontSize: 11, color: '#b45309' }}>
+                {metrics.longShiftCount} ca vượt 12 giờ; báo cáo giữ giờ thực tế. Kiểm tra lại thời điểm đóng ca.
+              </div>
+            )}
           </div>
         </div>
 
@@ -514,7 +537,7 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
           <div style={{ fontSize: 13.5, fontWeight: 700, color: '#111827', marginBottom: 10 }}>Nhóm chi phí trọng tâm</div>
           {[
             { label: 'Chi phí mua hàng', detail: 'Phiếu nhập kho & Nhà cung cấp', view: 'import', icon: '📦' },
-            { label: 'Chi phí nhân viên', detail: 'Ca làm, giờ làm & ghi nhận nhân sự', view: 'payroll', icon: '👥' },
+            { label: 'Chi phí nhân viên', detail: 'Giờ làm × lương theo giờ', view: 'payroll', icon: '👥' },
             { label: 'Chi phí vận hành', detail: 'Điện, nước, thuê mặt bằng, bảo trì', view: 'operating-expenses', icon: '₫' },
           ].map(item => (
             <button

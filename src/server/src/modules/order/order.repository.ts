@@ -67,6 +67,12 @@ type StockRequirement = {
   quantity: number;
 };
 
+type InventoryDeduction = {
+  counterId: number | null;
+  semiProductBatchId: number | null;
+  quantity: number;
+};
+
 type CustomerRow = {
   customerId: number;
   customerCode: string;
@@ -391,11 +397,16 @@ export class OrderRepository {
     }
     const orderedRequirements = [...requirements.values()]
       .sort((left, right) => left.type.localeCompare(right.type) || left.itemId - right.itemId);
+    const inventoryDeductions: InventoryDeduction[] = [];
     for (const requirement of orderedRequirements) {
       if (requirement.type === 'semiProduct') {
-        await this.deductSemiProductStock(database, input.branchId, requirement);
+        inventoryDeductions.push(
+          ...await this.deductSemiProductStock(database, input.branchId, requirement),
+        );
       } else {
-        await this.deductCounterStock(database, input.branchId, requirement);
+        inventoryDeductions.push(
+          ...await this.deductCounterStock(database, input.branchId, requirement),
+        );
       }
     }
 
@@ -409,14 +420,14 @@ export class OrderRepository {
          customer_code_snapshot, customer_name_snapshot, customer_phone_snapshot,
          customer_tier_name_snapshot, promotion_code_snapshot, promotion_name_snapshot,
          applied_discount_source, total_amount, discount_amount, payment_method,
-         cash_received, change_amount, processing_status, note
+         cash_received, change_amount, inventory_deduction_recorded_at, processing_status, note
        )
        SELECT $1, branch.branch_id, $2, employee.employee_id, customer.customer_id,
               promotion.promotion_id,
               branch.branch_name, employee.employee_code, employee.full_name,
               customer.customer_code, customer.full_name, customer.phone_number,
               tier.tier_name, promotion.promotion_code, promotion.promotion_name,
-              $3, $4, $5, $6, $7, $8, 'paid', $9
+              $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP, 'paid', $9
          FROM branch
          JOIN employee ON employee.employee_id = $10
          LEFT JOIN customer ON customer.customer_id = $11
@@ -455,6 +466,20 @@ export class OrderRepository {
     );
     const invoice = invoiceResult.rows[0];
     if (!invoice) throw new BadRequestException('Không thể tạo hóa đơn cho đơn hàng.');
+
+    for (const deduction of inventoryDeductions) {
+      await database.query(
+        `INSERT INTO invoice_inventory_deduction (
+           invoice_id, counter_id, semi_product_batch_id, quantity
+         ) VALUES ($1, $2, $3, $4)`,
+        [
+          invoice.invoiceId,
+          deduction.counterId,
+          deduction.semiProductBatchId,
+          deduction.quantity,
+        ],
+      );
+    }
 
     const details = [];
     for (const [index, item] of input.items.entries()) {
@@ -536,7 +561,7 @@ export class OrderRepository {
     database: DatabaseClient,
     branchId: number,
     requirement: StockRequirement,
-  ) {
+  ): Promise<InventoryDeduction[]> {
     const result = await database.query(
       `SELECT counter_id AS "counterId", remaining_quantity AS "remainingQuantity"
          FROM counter_inventory
@@ -562,6 +587,7 @@ export class OrderRepository {
     }
 
     let remaining = requirement.quantity;
+    const deductions: InventoryDeduction[] = [];
     for (const row of result.rows) {
       if (remaining <= 1e-8) break;
       const currentQuantity = Number(row.remainingQuantity);
@@ -573,15 +599,21 @@ export class OrderRepository {
           WHERE counter_id = $3`,
         [newQuantity, newQuantity <= 1e-8 ? 'DEPLETED' : 'ACTIVE', row.counterId],
       );
+      deductions.push({
+        counterId: Number(row.counterId),
+        semiProductBatchId: null,
+        quantity: deducted,
+      });
       remaining -= deducted;
     }
+    return deductions;
   }
 
   private async deductSemiProductStock(
     database: DatabaseClient,
     branchId: number,
     requirement: StockRequirement,
-  ) {
+  ): Promise<InventoryDeduction[]> {
     const result = await database.query(
       `SELECT batch_id AS "batchId", remaining_quantity AS "remainingQuantity"
          FROM semi_product_batch
@@ -603,6 +635,7 @@ export class OrderRepository {
     }
 
     let remaining = requirement.quantity;
+    const deductions: InventoryDeduction[] = [];
     for (const row of result.rows) {
       if (remaining <= 1e-8) break;
       const currentQuantity = Number(row.remainingQuantity);
@@ -614,8 +647,14 @@ export class OrderRepository {
           WHERE batch_id = $3`,
         [newQuantity, newQuantity <= 1e-8 ? 'DEPLETED' : 'ACTIVE', row.batchId],
       );
+      deductions.push({
+        counterId: null,
+        semiProductBatchId: Number(row.batchId),
+        quantity: deducted,
+      });
       remaining -= deducted;
     }
+    return deductions;
   }
 
   private insufficientStockException(

@@ -10,6 +10,9 @@
     "seed:current-period": "node scripts/seed-current-period.js",
     "seed:more-data": "node scripts/seed-more-data.js",
     "migrate:allow-same-shift-name": "node scripts/migrate-allow-same-shift-name.js",
+    "migrate:opening-stock-imports": "node scripts/migrate-opening-stock-imports.js",
+    "migrate:invoice-stock-restoration": "node scripts/migrate-invoice-stock-restoration.js",
+    "migrate:transfer-store-lots": "node scripts/migrate-transfer-store-lots.js",
     "start": "node dist/src/main.js"
   },
   "dependencies": {

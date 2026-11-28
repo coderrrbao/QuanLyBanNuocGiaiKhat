@@ -10,7 +10,6 @@ import {
   Query,
   Req,
 } from '@nestjs/common';
-import type { Request } from 'express';
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { getPosIdentity } from '../../common/pos-identity.js';
 import { CreateCounterInventoryDeductionDto } from './dto/create-counter-inventory-deduction.dto.js';
@@ -147,8 +146,20 @@ export class CounterInventoryController {
   }
 
   @Post('exports')
-  @Authorize('ADMIN', 'STAFF')
-  exportToCounter(@Body() body: CreateCounterInventoryExportDto, @Req() request: Request) {
+  @Authorize('ADMIN', 'MANAGER', 'STAFF')
+  exportToCounter(@Body() body: CreateCounterInventoryExportDto, @Req() request: AuthenticatedRequest) {
+    const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
+    if (role === 'MANAGER') {
+      const identity = getAdminIdentity(request);
+      if (identity.branchId === null) {
+        throw new BadRequestException('Tài khoản quản lý chưa được gán chi nhánh.');
+      }
+      return this.counterInventoryService.exportToCounter({
+        ...body,
+        branchId: identity.branchId,
+      });
+    }
+
     const identity = getPosIdentity(request);
     return this.counterInventoryService.exportToCounter(identity.roleCode === 'ADMIN'
       ? body

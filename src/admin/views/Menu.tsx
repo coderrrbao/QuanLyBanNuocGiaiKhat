@@ -9,6 +9,29 @@ function fmt(n: number) {
   return n.toLocaleString('vi-VN') + '₫' 
 }
 
+function SafeImage({
+  src,
+  alt,
+  style,
+}: {
+  src: string | null | undefined
+  alt: string
+  style: React.CSSProperties
+}) {
+  const [hasError, setHasError] = useState(false)
+  const imageSrc = src?.trim() ?? ''
+
+  useEffect(() => {
+    setHasError(false)
+  }, [imageSrc])
+
+  if (!imageSrc || hasError) {
+    return <div role="img" aria-label={`${alt} (không có ảnh)`} style={{ ...style, background: '#f1f5f9' }} />
+  }
+
+  return <img src={imageSrc} alt={alt} style={style} onError={() => setHasError(true)} />
+}
+
 // ==============================================================================
 // 1. KIỂU DỮ LIỆU ĐỒNG BỘ BACKEND & FILE UPLOAD
 // ==============================================================================
@@ -163,7 +186,7 @@ function mapProduct(record: ProductRecord, categories: CategoryRecord[], supplem
     volume: record.volume ?? 0,
     unit: record.unit,
     isActive: record.processingStatus === 'active',
-    allowedToppingIds: mock?.allowedToppingIds ?? [],
+    allowedToppingIds: [...new Set(mock?.allowedToppingIds ?? [])],
   }
 }
 
@@ -235,7 +258,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         const mappedProducts = products.map(record => mapProduct(record, categories))
         toppingLinks.forEach(link => {
           const item = mappedProducts.find(product => product.productId === link.productId)
-          if (item) item.allowedToppingIds.push(link.toppingId)
+          if (item && !item.allowedToppingIds.includes(link.toppingId)) {
+            item.allowedToppingIds.push(link.toppingId)
+          }
         })
         const mappedToppings = toppings.map(record => mapTopping(record, sources))
         setProductsList(mappedProducts)
@@ -669,7 +694,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                     }}
                   >
                     <div style={{ width: 70, height: 70, borderRadius: 5, overflow: 'hidden', flexShrink: 0, position: 'relative' }}>
-                      <img src={prod.imagePreview} alt={prod.productName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <SafeImage src={prod.imagePreview} alt={prod.productName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                       <span style={{ position: 'absolute', bottom: 3, left: 3, background: 'rgba(0,0,0,0.65)', color: '#fff', fontSize: 8.5, fontWeight: 700, padding: '1px 4px', borderRadius: 2 }}>
                         {prod.productType === 'processed' ? `${prod.volume}${prod.unit}` : 'Gói'}
                       </span>
@@ -704,7 +729,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
             {currentProduct && (
               <>
                 <div style={{ display: 'flex', gap: 12, paddingBottom: 12, borderBottom: '1px solid #e2e8f0', alignItems: 'center' }}>
-                  <img src={currentProduct.imagePreview} alt={currentProduct.productName} style={{ width: 68, height: 68, borderRadius: 6, objectFit: 'cover' }} />
+                  <SafeImage src={currentProduct.imagePreview} alt={currentProduct.productName} style={{ width: 68, height: 68, borderRadius: 6, objectFit: 'cover' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentProduct.productCode}</span>
@@ -747,7 +772,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
                         return (
                           <div key={top.toppingId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 5 }}>
-                            <img src={top.imagePreview} alt={top.toppingName} style={{ width: 28, height: 28, borderRadius: 3, objectFit: 'cover' }} />
+                            <SafeImage src={top.imagePreview} alt={top.toppingName} style={{ width: 28, height: 28, borderRadius: 3, objectFit: 'cover' }} />
                             <div style={{ flex: 1, minWidth: 0 }}>
                               <div style={{ fontSize: 11, fontWeight: 700, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{top.toppingName}</div>
                               <div style={{ fontSize: 10, color: '#059669', fontWeight: 600 }}>+{fmt(top.price)}</div>
@@ -788,7 +813,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                     }}
                   >
                     <div style={{ width: 64, height: 64, borderRadius: 5, overflow: 'hidden', flexShrink: 0, position: 'relative' }}>
-                      <img src={top.imagePreview} alt={top.toppingName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                      <SafeImage src={top.imagePreview} alt={top.toppingName} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     </div>
 
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minWidth: 0 }}>
@@ -818,7 +843,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
             {currentTopping && (
               <>
                 <div style={{ display: 'flex', gap: 12, paddingBottom: 12, borderBottom: '1px solid #e2e8f0', alignItems: 'center' }}>
-                  <img src={currentTopping.imagePreview} alt={currentTopping.toppingName} style={{ width: 68, height: 68, borderRadius: 6, objectFit: 'cover' }} />
+                  <SafeImage src={currentTopping.imagePreview} alt={currentTopping.toppingName} style={{ width: 68, height: 68, borderRadius: 6, objectFit: 'cover' }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentTopping.toppingCode}</span>
@@ -1085,7 +1110,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
               
               <div style={{ gridColumn: 'span 2', display: 'flex', gap: 10, alignItems: 'center', background: '#f8fafc', padding: 8, borderRadius: 6, border: '1px dashed #cbd5e1' }}>
-                <img src={editingProduct.imagePreview} alt="Preview" style={{ width: 56, height: 56, borderRadius: 4, objectFit: 'cover' }} />
+                <SafeImage src={editingProduct.imagePreview} alt="Preview món" style={{ width: 56, height: 56, borderRadius: 4, objectFit: 'cover' }} />
                 <div style={{ flex: 1 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: '#334151', display: 'block', marginBottom: 3 }}>
                     Ảnh món (Tải từ máy)
@@ -1209,7 +1234,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
               
               <div style={{ gridColumn: 'span 2', display: 'flex', gap: 10, alignItems: 'center', background: '#f8fafc', padding: 8, borderRadius: 6, border: '1px dashed #cbd5e1' }}>
-                <img src={editingTopping.imagePreview} alt="Preview" style={{ width: 56, height: 56, borderRadius: 4, objectFit: 'cover' }} />
+                <SafeImage src={editingTopping.imagePreview} alt="Preview topping" style={{ width: 56, height: 56, borderRadius: 4, objectFit: 'cover' }} />
                 <div style={{ flex: 1 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: '#334151', display: 'block', marginBottom: 3 }}>
                     Ảnh Topping (Tải từ máy)

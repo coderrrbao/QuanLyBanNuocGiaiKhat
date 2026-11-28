@@ -141,21 +141,9 @@ export default function ChainMonitor({
   }
 
   const resolveShift = async (shift: WorkShiftRecord) => {
-    if (savingShift) return
-    setSavingShift(true)
-    setError('')
-    try {
-      await workShift.resolveDifference(shift.shiftId, differenceStatus)
-      setSelectedShift(null)
-      showToast('Đã xác nhận xử lý chênh lệch két tiền.')
-      await load()
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : 'Không thể xử lý chênh lệch két tiền.'
-      setError(message)
-      showToast(message, 'error')
-    } finally {
-      setSavingShift(false)
-    }
+    await workShift.resolveDifference(shift.shiftId, differenceStatus)
+    setSelectedShift(null)
+    await load()
   }
 
   const confirmAudit = async (ticketId: number) => {

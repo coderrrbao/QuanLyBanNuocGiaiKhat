@@ -31,6 +31,7 @@ export type InventoryTransferDetail = {
   unit: string
   expiryDate: string
   quantity: number | string
+  receivedBatchCode: string | null
 }
 
 export type InventoryTransferTicketDetail = InventoryTransferTicket & {
