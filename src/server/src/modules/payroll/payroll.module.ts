@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common';
 import { PayrollController } from './payroll.controller.js';
-import { PayrollRepository } from './payroll.repository.js';
-import { PayrollService } from './payroll.service.js';
+import { ShiftScheduleModule } from '../shift/shift_schedule/shift_schedule.module.js';
 
 @Module({
+  imports: [ShiftScheduleModule],
   controllers: [PayrollController],
-  providers: [PayrollRepository, PayrollService],
 })
 export class PayrollModule {}

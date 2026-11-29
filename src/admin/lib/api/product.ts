@@ -1,4 +1,5 @@
-import { apiRequest } from './client'
+import { authStore } from '../auth-store'
+import { apiRequest, API_BASE_URL } from './client'
 
 export type ProductRecord = {
   productId: number
@@ -26,6 +27,32 @@ export type ProductInput = {
 }
 
 export const product = {
+  async uploadImage(file: File) {
+    const formData = new FormData()
+    formData.append('image', file)
+    const token = authStore.getToken()
+    let response: Response
+    try {
+      response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/product/upload-image`, {
+        method: 'POST',
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        body: formData,
+        cache: 'no-store',
+      })
+    } catch {
+      const message = 'Không thể kết nối máy chủ để tải ảnh.'
+      window.dispatchEvent(new CustomEvent('app:api-error', { detail: { message, data: null } }))
+      throw new Error(message)
+    }
+    const data = await response.json().catch(() => null) as { imageUrl?: string; message?: string } | null
+    if (!response.ok) {
+      const message = data?.message || 'Không tải được ảnh.'
+      window.dispatchEvent(new CustomEvent('app:api-error', { detail: { message, data } }))
+      throw new Error(message)
+    }
+    if (!data?.imageUrl) throw new Error('Máy chủ không trả về đường dẫn ảnh.')
+    return data.imageUrl
+  },
   findAll() {
     return apiRequest<ProductRecord[]>('product')
   },

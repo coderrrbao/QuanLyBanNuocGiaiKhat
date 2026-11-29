@@ -20,24 +20,16 @@ import {
   UpdateSemiProductBatchDto,
   UpdateSemiProductBatchRemainingDto,
 } from './semi-product-batch.dto.js';
-import { SemiProductBatchService } from './semi-product-batch.service.js';
-
-function staffIdentity(request: Request) {
-  const identity = getPosIdentity(request);
-  if (identity.roleCode === 'ADMIN') {
-    throw new ForbiddenException('Thao tác này chỉ dành cho nhân viên POS.');
-  }
-  return identity;
-}
+import { SemiProductBatch } from './semi-product-batch.js';
 
 @Controller('semi-product-batches')
 @Authorize('STAFF')
 export class SemiProductBatchController {
-  constructor(private readonly service: SemiProductBatchService) {}
+  constructor(private readonly semiProductBatch: SemiProductBatch) {}
 
   @Get('catalog')
   findCatalog() {
-    return this.service.findCatalog();
+    return this.semiProductBatch.findCatalog();
   }
 
   @Get()
@@ -45,7 +37,7 @@ export class SemiProductBatchController {
     @Query() query: SemiProductBatchQueryDto,
     @Req() request: Request,
   ) {
-    return this.service.findBatches(staffIdentity(request).branchId, query);
+    return this.semiProductBatch.findBatches(this.getStaffIdentity(request).branchId, query);
   }
 
   @Get(':id')
@@ -53,7 +45,7 @@ export class SemiProductBatchController {
     @Param('id', ParseIntPipe) id: number,
     @Req() request: Request,
   ) {
-    return this.service.getBatchById(id, staffIdentity(request).branchId);
+    return this.semiProductBatch.getBatchById(id, this.getStaffIdentity(request).branchId);
   }
 
   @Post()
@@ -61,7 +53,7 @@ export class SemiProductBatchController {
     @Body() input: CreateSemiProductBatchDto,
     @Req() request: Request,
   ) {
-    return this.service.create(input, staffIdentity(request));
+    return this.semiProductBatch.create(input, this.getStaffIdentity(request));
   }
 
   @Patch(':id')
@@ -70,7 +62,7 @@ export class SemiProductBatchController {
     @Body() input: UpdateSemiProductBatchDto,
     @Req() request: Request,
   ) {
-    return this.service.update(id, input, staffIdentity(request));
+    return this.semiProductBatch.update(id, input, this.getStaffIdentity(request));
   }
 
   @Patch(':id/remaining')
@@ -79,7 +71,7 @@ export class SemiProductBatchController {
     @Body() input: UpdateSemiProductBatchRemainingDto,
     @Req() request: Request,
   ) {
-    return this.service.updateRemaining(id, input, staffIdentity(request));
+    return this.semiProductBatch.updateRemaining(id, input, this.getStaffIdentity(request));
   }
 
   @Post(':id/dispose')
@@ -88,6 +80,14 @@ export class SemiProductBatchController {
     @Body() input: DisposeSemiProductBatchDto,
     @Req() request: Request,
   ) {
-    return this.service.dispose(id, input, staffIdentity(request));
+    return this.semiProductBatch.dispose(id, input, this.getStaffIdentity(request));
+  }
+
+  private getStaffIdentity(request: Request) {
+    const identity = getPosIdentity(request);
+    if (identity.roleCode === 'ADMIN') {
+      throw new ForbiddenException('Thao tác này chỉ dành cho nhân viên POS.');
+    }
+    return identity;
   }
 }

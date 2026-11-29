@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common';
 import { OperatingExpenseController } from './operating-expense.controller.js';
-import { OperatingExpenseRepository } from './operating-expense.repository.js';
-import { OperatingExpenseService } from './operating-expense.service.js';
+import { OperatingExpense } from './operating-expense.js';
 
 @Module({
   controllers: [OperatingExpenseController],
-  providers: [OperatingExpenseRepository, OperatingExpenseService],
+  providers: [OperatingExpense],
 })
 export class OperatingExpenseModule {}

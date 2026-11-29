@@ -10,8 +10,8 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
+import { VIETNAMESE_CONTACT_PHONE_PATTERN } from '../../common/validation-patterns.js';
 
-const phonePattern = /^0[235789][0-9]{8,9}$/;
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)(:[0-5]\d)?$/;
 
 export class CreateBranchDto {
@@ -35,7 +35,7 @@ export class CreateBranchDto {
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_CONTACT_PHONE_PATTERN)
   phoneNumber?: string | null;
 
   @Type(() => Number)
@@ -82,7 +82,7 @@ export class UpdateBranchDto {
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_CONTACT_PHONE_PATTERN)
   phoneNumber?: string | null;
 
   @IsOptional()

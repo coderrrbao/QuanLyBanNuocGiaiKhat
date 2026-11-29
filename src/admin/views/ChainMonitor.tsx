@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import {
   authStore,
   branch,
@@ -355,7 +356,7 @@ export default function ChainMonitor({
             <p style={{ color: '#64748b', fontSize: 13 }}>{selectedShift.shiftCode} · {selectedShift.employeeName}</p>
             {selectedShift.shiftStatus === 'open' && (
               <label style={{ display: 'block', marginBottom: 12, fontSize: 13 }}>Tiền thực tế trong két
-                <input type="number" min={0} value={actualCash} onChange={event => setActualCash(event.target.value)} style={{ width: '100%', marginTop: 6 }} />
+                <NumericInput min={0} value={actualCash} onChange={event => setActualCash(event.target.value)} style={{ width: '100%', marginTop: 6 }} />
               </label>
             )}
             {selectedShift.shiftStatus !== 'open' && (

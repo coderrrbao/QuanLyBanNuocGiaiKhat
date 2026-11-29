@@ -14,7 +14,7 @@ import type { Request } from 'express';
 import { Authorize } from '../../../common/decorators/authorize.decorator.js';
 import { getPosIdentity } from '../../../common/pos-identity.js';
 import { CreateDisposalTicketDto } from './dto/create-disposal-ticket.dto.js';
-import { InventoryDisposalService } from './inventory-disposal.service.js';
+import { InventoryDisposalTicket } from './inventory-disposal-ticket.js';
 import {
   getAdminIdentity,
   type AuthenticatedRequest,
@@ -22,7 +22,7 @@ import {
 
 @Controller('inventory/disposal-tickets')
 export class InventoryDisposalController {
-  constructor(private readonly disposalService: InventoryDisposalService) {}
+  constructor(private readonly disposalTicket: InventoryDisposalTicket) {}
 
   @Get()
   @Authorize('ADMIN', 'STAFF')
@@ -30,30 +30,30 @@ export class InventoryDisposalController {
     const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
     if (role === 'ADMIN') {
       const identity = getAdminIdentity(request);
-      if (branchId === undefined) return this.disposalService.findTickets();
+      if (branchId === undefined) return this.disposalTicket.findTickets();
       const parsedBranchId = Number(branchId);
       if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
         throw new BadRequestException('branchId must be a positive integer.');
       }
-      return this.disposalService.findTickets(parsedBranchId);
+      return this.disposalTicket.findTickets(parsedBranchId);
     }
     const posRequest = request as Request;
     const identity = getPosIdentity(posRequest);
-    if (identity.roleCode !== 'ADMIN') return this.disposalService.findTickets(identity.branchId);
-    if (branchId === undefined) return this.disposalService.findTickets();
+    if (identity.roleCode !== 'ADMIN') return this.disposalTicket.findTickets(identity.branchId);
+    if (branchId === undefined) return this.disposalTicket.findTickets();
 
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
       throw new BadRequestException('branchId must be a positive integer.');
     }
-    return this.disposalService.findTickets(parsedBranchId);
+    return this.disposalTicket.findTickets(parsedBranchId);
   }
 
   @Get(':id')
   @Authorize('ADMIN', 'STAFF')
   getTicket(@Param('id', ParseIntPipe) id: number, @Req() request: Request) {
     const identity = getPosIdentity(request);
-    return this.disposalService.getTicketById(
+    return this.disposalTicket.getTicketById(
       id,
       identity.roleCode === 'ADMIN' ? undefined : identity.branchId,
     );
@@ -62,7 +62,7 @@ export class InventoryDisposalController {
   @Post()
   @Authorize('ADMIN', 'STAFF')
   createTicket(@Body() input: CreateDisposalTicketDto, @Req() request: Request) {
-    return this.disposalService.createTicket(input, getPosIdentity(request));
+    return this.disposalTicket.createTicket(input, getPosIdentity(request));
   }
 
   @Patch(':id/approve')
@@ -72,7 +72,7 @@ export class InventoryDisposalController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.disposalService.approveTicket(
+    return this.disposalTicket.approveTicket(
       id,
       identity.employeeId,
       identity.roleCode === 'MANAGER' ? identity.branchId ?? undefined : undefined,
@@ -86,7 +86,7 @@ export class InventoryDisposalController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.disposalService.cancelTicket(
+    return this.disposalTicket.cancelTicket(
       id,
       identity.roleCode === 'MANAGER' ? identity.branchId ?? undefined : undefined,
     );

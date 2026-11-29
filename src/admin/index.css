@@ -40,7 +40,7 @@ body {
   position: fixed;
   top: 20px;
   right: 20px;
-  z-index: 1000;
+  z-index: 10000;
   display: grid;
   width: min(390px, calc(100vw - 32px));
   gap: 10px;
@@ -220,6 +220,15 @@ input[type="search"], select, textarea {
 input:focus, select:focus, textarea:focus {
   border-color: #0ea5a0;
   box-shadow: 0 0 0 3px rgba(14,165,160,0.1);
+}
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
 }
 
 /* ── Layout helpers ── */

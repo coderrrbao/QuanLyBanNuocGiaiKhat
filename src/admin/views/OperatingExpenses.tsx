@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import type { FormEvent } from 'react'
 import { authStore } from '../lib/auth-store'
 import {
@@ -505,7 +506,7 @@ export default function OperatingExpenses({
               </label>
               <label style={{ fontSize: 12, color: '#475569' }}>
                 Số tiền *
-                <input required type="number" min="100000" step="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} style={{ ...inputStyle, marginTop: 5 }} />
+                <NumericInput required min="100000" value={form.amount} onChange={event => setForm({ ...form, amount: event.target.value })} style={{ ...inputStyle, marginTop: 5 }} />
               </label>
               <label style={{ fontSize: 12, color: '#475569' }}>
                 Hình thức thanh toán *

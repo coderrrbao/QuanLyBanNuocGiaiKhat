@@ -1,17 +1,8 @@
 import { Module } from '@nestjs/common';
-import { CounterInventoryController } from './counter-inventory.controller.js';
-import { CounterInventoryRepository } from './counter-inventory.repository.js';
-import { CounterInventoryService } from './counter-inventory.service.js';
-import { CounterInventoryAuditRepository } from './counter-inventory-audit.repository.js';
-import { CounterInventoryAuditService } from './counter-inventory-audit.service.js';
+import { CounterInventoryEntity } from './counter-inventory.entity.js';
+import { CounterInventoryAuditTicketEntity } from './counter-inventory-audit-ticket.entity.js';
 
 @Module({
-  controllers: [CounterInventoryController],
-  providers: [
-    CounterInventoryService,
-    CounterInventoryRepository,
-    CounterInventoryAuditService,
-    CounterInventoryAuditRepository,
-  ],
+  controllers: [CounterInventoryEntity, CounterInventoryAuditTicketEntity],
 })
 export class CounterInventoryModule {}

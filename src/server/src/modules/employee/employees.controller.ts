@@ -2,45 +2,45 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { CodeParamsDto } from '../../common/dto/code-params.dto.js';
 import { CreateEmployeeDto, UpdateEmployeeDto } from './employee.dto.js';
-import { EmployeeService } from './employee.service.js';
+import { Employee } from './employee.js';
 
 @Controller('employee')
 export class EmployeesController {
-  constructor(private readonly employeeService: EmployeeService) {}
+  constructor(private readonly employee: Employee) {}
 
   @Get()
   @Authorize('ADMIN')
   findAll() {
-    return this.employeeService.findAll();
+    return this.employee.findAll();
   }
 
   @Get('id/:id')
   @Authorize('ADMIN')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.employeeService.getById(id);
+    return this.employee.getById(id);
   }
 
   @Get(':code')
   @Authorize('ADMIN')
   findByCode(@Param() params: CodeParamsDto) {
-    return this.employeeService.findOne(params.code);
+    return this.employee.getByCode(params.code);
   }
 
   @Post()
   @Authorize('ADMIN')
   create(@Body() body: CreateEmployeeDto) {
-    return this.employeeService.create(body);
+    return this.employee.create(body);
   }
 
   @Put(':code')
   @Authorize('ADMIN')
   update(@Param() params: CodeParamsDto, @Body() body: UpdateEmployeeDto) {
-    return this.employeeService.update(params.code, body);
+    return this.employee.update(params.code, body);
   }
 
   @Delete(':code')
   @Authorize('ADMIN')
   delete(@Param() params: CodeParamsDto) {
-    return this.employeeService.delete(params.code);
+    return this.employee.delete(params.code);
   }
 }

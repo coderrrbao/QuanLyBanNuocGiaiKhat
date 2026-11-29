@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Get,
@@ -17,7 +16,7 @@ import { CloseWorkShiftDto } from './dto/close-work-shift.dto.js';
 import { OpenWorkShiftDto } from './dto/open-work-shift.dto.js';
 import { ResolveWorkShiftDifferenceDto } from './dto/resolve-work-shift-difference.dto.js';
 import { WorkShiftQueryDto } from './dto/work-shift-query.dto.js';
-import { ShiftWorkService } from './work_shift.service.js';
+import { WorkShift } from './work-shift.js';
 import {
   getAdminIdentity,
   type AuthenticatedRequest,
@@ -25,13 +24,13 @@ import {
 
 @Controller('shift/work')
 export class ShiftWorkController {
-  constructor(private readonly shiftWorkService: ShiftWorkService) {}
+  constructor(private readonly workShift: WorkShift) {}
 
   @Get('current-summary')
   @Authorize('ADMIN', 'STAFF')
   getCurrentSummary(@Query() query: WorkShiftQueryDto, @Req() request: Request) {
     const identity = getPosIdentity(request);
-    return this.shiftWorkService.getCurrentSummary(identity.roleCode === 'ADMIN'
+    return this.workShift.getCurrentSummary(identity.roleCode === 'ADMIN'
       ? query
       : { ...query, branchId: identity.branchId, employeeId: identity.employeeId });
   }
@@ -40,7 +39,7 @@ export class ShiftWorkController {
   @Authorize('ADMIN', 'MANAGER')
   findAll(@Query() query: WorkShiftQueryDto, @Req() request: AuthenticatedRequest) {
     const identity = getAdminIdentity(request);
-    return this.shiftWorkService.findAll(identity.roleCode === 'MANAGER'
+    return this.workShift.findAll(identity.roleCode === 'MANAGER'
       ? { ...query, branchId: identity.branchId ?? undefined }
       : query);
   }
@@ -48,25 +47,25 @@ export class ShiftWorkController {
   @Get(':id/attendance')
   @Authorize('ADMIN')
   findAttendance(@Param('id', ParseIntPipe) id: number) {
-    return this.shiftWorkService.findAttendance(id);
+    return this.workShift.findAttendance(id);
   }
 
   @Get(':id')
   @Authorize('ADMIN')
   findById(@Param('id', ParseIntPipe) id: number) {
-    return this.shiftWorkService.findById(id);
+    return this.workShift.findById(id);
   }
 
   @Post()
   @Authorize('ADMIN', 'STAFF')
   open(@Body() input: OpenWorkShiftDto, @Req() request: Request) {
     const identity = getPosIdentity(request);
-    if (identity.roleCode === 'STAFF' && !input.scheduleId) {
-      throw new BadRequestException('Nhân viên chỉ được mở ca theo lịch đã được phân công.');
-    }
-    return this.shiftWorkService.open(identity.roleCode === 'ADMIN'
-      ? input
-      : { ...input, branchId: identity.branchId, employeeId: identity.employeeId });
+    if (identity.roleCode === 'ADMIN') return this.workShift.open(input);
+    return this.workShift.openForStaff({
+      ...input,
+      branchId: identity.branchId,
+      employeeId: identity.employeeId,
+    });
   }
 
   @Post(':id/close')
@@ -79,7 +78,7 @@ export class ShiftWorkController {
     const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
     if (role === 'ADMIN' || role === 'MANAGER') {
       const identity = getAdminIdentity(request);
-      return this.shiftWorkService.close(
+      return this.workShift.close(
         id,
         input,
         identity.roleCode === 'MANAGER' && identity.branchId
@@ -88,7 +87,7 @@ export class ShiftWorkController {
       );
     }
     const identity = getPosIdentity(request);
-    return this.shiftWorkService.close(id, input, identity.roleCode === 'ADMIN'
+    return this.workShift.close(id, input, identity.roleCode === 'ADMIN'
       ? undefined
       : { branchId: identity.branchId, employeeId: identity.employeeId });
   }
@@ -101,7 +100,7 @@ export class ShiftWorkController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.shiftWorkService.resolveDifference(
+    return this.workShift.resolveDifference(
       id,
       body.differenceStatus,
       identity.roleCode === 'MANAGER' ? identity.branchId : null,

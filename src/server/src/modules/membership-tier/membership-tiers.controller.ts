@@ -2,43 +2,43 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { CodeParamsDto } from '../../common/dto/code-params.dto.js';
 import { CreateMembershipTierDto, UpdateMembershipTierDto } from './membership-tier.dto.js';
-import { MembershipTierService } from './membership-tier.service.js';
+import { MembershipTier } from './membership-tier.js';
 
 @Controller('membership-tiers')
 @Authorize('ADMIN')
 export class MembershipTiersController {
-  constructor(private readonly service: MembershipTierService) {}
+  constructor(private readonly membershipTier: MembershipTier) {}
 
   @Get()
   findAll() {
-    return this.service.findAll();
+    return this.membershipTier.findAll();
   }
 
   @Get('id/:id')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.service.getById(id);
+    return this.membershipTier.getById(id);
   }
 
   @Get(':code')
   findByCode(@Param() params: CodeParamsDto) {
-    return this.service.findOne(params.code);
+    return this.membershipTier.getByCode(params.code);
   }
 
   @Post()
   @Authorize('ADMIN')
   create(@Body() body: CreateMembershipTierDto) {
-    return this.service.create(body);
+    return this.membershipTier.create(body);
   }
 
   @Put(':code')
   @Authorize('ADMIN')
   update(@Param() params: CodeParamsDto, @Body() body: UpdateMembershipTierDto) {
-    return this.service.update(params.code, body);
+    return this.membershipTier.update(params.code, body);
   }
 
   @Delete(':code')
   @Authorize('ADMIN')
   delete(@Param() params: CodeParamsDto) {
-    return this.service.delete(params.code);
+    return this.membershipTier.delete(params.code);
   }
 }

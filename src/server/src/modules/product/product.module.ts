@@ -1,18 +1,21 @@
 import { Module } from '@nestjs/common';
-import { ProductRepository } from './product.repository.js';
 import { ProductsController } from './products.controller.js';
-import { ProductService } from './product.service.js';
-import { ProductResourcesController } from './product-resources.controller.js';
-import { ProductResourcesRepository } from './product-resources.repository.js';
-import { ProductResourcesService } from './product-resources.service.js';
+import { Product } from './product.js';
+import { SemiProduct } from './semi-product.js';
+import { Recipe } from './recipe.js';
+import { RecipeDetail } from './recipe-detail.js';
+import { ProductSize } from './product-size.js';
+import { ProductAllowedTopping } from './product-allowed-topping.js';
 
 @Module({
-  controllers: [ProductsController, ProductResourcesController],
+  controllers: [ProductsController],
   providers: [
-    ProductService,
-    ProductRepository,
-    ProductResourcesService,
-    ProductResourcesRepository,
+    Product,
+    SemiProduct,
+    Recipe,
+    RecipeDetail,
+    ProductSize,
+    ProductAllowedTopping,
   ],
 })
 export class ProductModule {}

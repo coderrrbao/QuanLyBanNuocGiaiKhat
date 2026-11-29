@@ -1,12 +1,11 @@
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Matches, MaxLength, Min, MinLength } from 'class-validator';
-
-const phonePattern = /(84|0[3|5|7|8|9])+([0-9]{8})\b/;
+import { VIETNAMESE_MOBILE_PHONE_PATTERN } from '../../common/validation-patterns.js';
 
 export class PosCustomerLookupDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_MOBILE_PHONE_PATTERN)
   phoneNumber!: string;
 }
 

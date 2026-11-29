@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { counterInventory } from '../lib/api'
 import type {
   CounterAuditTicket,
@@ -251,7 +252,7 @@ export default function CounterInventoryAudit({
                     </td>
                     <td style={{ ...tdStyle, textAlign: 'right' }}>{toNumber(batch.remainingQuantity)}</td>
                     <td style={tdStyle}>
-                      <input type="number" min="0" max={toNumber(batch.exportedQuantity)} step="0.01"
+                      <NumericInput min="0" max={toNumber(batch.exportedQuantity)}
                         value={physicalQuantities[batch.counterId] ?? ''}
                         disabled={!selected[batch.counterId]}
                         onChange={event => setPhysicalQuantities(previous => ({ ...previous, [batch.counterId]: event.target.value }))}

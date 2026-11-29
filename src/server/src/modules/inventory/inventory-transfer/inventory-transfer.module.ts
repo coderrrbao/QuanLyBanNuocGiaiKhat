@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { InventoryTransferController } from './inventory-transfer.controller.js';
-import { InventoryTransferRepository } from './inventory-transfer.repository.js';
-import { InventoryTransferService } from './inventory-transfer.service.js';
+import { InventoryTransferDetail } from './inventory-transfer-detail.js';
+import { InventoryTransferTicket } from './inventory-transfer-ticket.js';
 
 @Module({
   controllers: [InventoryTransferController],
-  providers: [InventoryTransferService, InventoryTransferRepository],
+  providers: [InventoryTransferTicket, InventoryTransferDetail],
 })
 export class InventoryTransferModule {}

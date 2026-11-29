@@ -18,16 +18,16 @@ import {
   OperatingExpenseQueryDto,
   RejectOperatingExpenseDto,
 } from './dto/operating-expense.dto.js';
-import { OperatingExpenseService } from './operating-expense.service.js';
+import { OperatingExpense } from './operating-expense.js';
 
 @Controller('operating-expenses')
 @Authorize('ADMIN', 'MANAGER')
 export class OperatingExpenseController {
-  constructor(private readonly service: OperatingExpenseService) {}
+  constructor(private readonly operatingExpense: OperatingExpense) {}
 
   @Get('options')
   getOptions(@Req() request: AuthenticatedRequest) {
-    return this.service.getOptions(getAdminIdentity(request));
+    return this.operatingExpense.getOptions(getAdminIdentity(request));
   }
 
   @Get()
@@ -36,7 +36,7 @@ export class OperatingExpenseController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.service.findAll(query, identity);
+    return this.operatingExpense.findAll(query, identity);
   }
 
   @Get(':id')
@@ -44,7 +44,7 @@ export class OperatingExpenseController {
     @Param('id', ParseIntPipe) id: number,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.findById(id, getAdminIdentity(request));
+    return this.operatingExpense.findById(id, getAdminIdentity(request));
   }
 
   @Post()
@@ -52,7 +52,7 @@ export class OperatingExpenseController {
     @Body() input: CreateOperatingExpenseDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.create(input, getAdminIdentity(request));
+    return this.operatingExpense.create(input, getAdminIdentity(request));
   }
 
   @Put(':id')
@@ -61,7 +61,7 @@ export class OperatingExpenseController {
     @Body() input: CreateOperatingExpenseDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.update(id, input, getAdminIdentity(request));
+    return this.operatingExpense.update(id, input, getAdminIdentity(request));
   }
 
   @Patch(':id/approve')
@@ -70,7 +70,7 @@ export class OperatingExpenseController {
     @Param('id', ParseIntPipe) id: number,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.approve(id, getAdminIdentity(request));
+    return this.operatingExpense.approve(id, getAdminIdentity(request));
   }
 
   @Patch(':id/reject')
@@ -80,7 +80,7 @@ export class OperatingExpenseController {
     @Body() input: RejectOperatingExpenseDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.reject(id, input.reason, getAdminIdentity(request));
+    return this.operatingExpense.reject(id, input.reason, getAdminIdentity(request));
   }
 
   @Patch(':id/restore')
@@ -89,7 +89,7 @@ export class OperatingExpenseController {
     @Param('id', ParseIntPipe) id: number,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.restore(id, getAdminIdentity(request));
+    return this.operatingExpense.restore(id, getAdminIdentity(request));
   }
 
   @Delete(':id')
@@ -97,6 +97,6 @@ export class OperatingExpenseController {
     @Param('id', ParseIntPipe) id: number,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.service.remove(id, getAdminIdentity(request));
+    return this.operatingExpense.remove(id, getAdminIdentity(request));
   }
 }

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { getFieldValidationMessage } from '../lib/validation'
 
 export type ToastKind = 'success' | 'error' | 'info'
 
@@ -51,118 +52,60 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    const fieldSelector = 'input, select, textarea'
-
-    const getFieldLabel = (field: HTMLElement) => {
-      const explicitLabel = field.getAttribute('aria-label')
-        || (field.id ? document.querySelector(`label[for="${CSS.escape(field.id)}"]`)?.textContent : '')
-        || field.closest('label')?.textContent
-        || field.getAttribute('placeholder')
-        || field.getAttribute('name')
-        || 'Trường nhập'
-      return explicitLabel.replace(/\s+/g, ' ').trim()
-    }
-
-    const applyFieldValidation = (field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement) => {
-      field.setCustomValidity('')
-      const value = typeof field.value === 'string' ? field.value.trim() : ''
-      if (field.disabled) return ''
-
-      const label = getFieldLabel(field)
-      const isRequired = field.hasAttribute('required') || (label.includes('*') && !/không bắt buộc|không đổi|nếu chưa/i.test(label))
-      if (isRequired && !value) return `Vui lòng nhập ${label.replace(/\*+$/, '').trim()}.`
-
-      if (value && field instanceof HTMLInputElement) {
-        if (field.type === 'email' || /email|e-mail/i.test(label)) {
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return 'Địa chỉ email không đúng định dạng.'
-        }
-
-        if (/số điện thoại|sđt|điện thoại|phone/i.test(label) || field.inputMode === 'tel') {
-          if (!/^0\d{9,10}$/.test(value)) return 'Số điện thoại phải gồm 10 hoặc 11 chữ số và bắt đầu bằng số 0.'
-        }
-
-        if (/mã pin|pin/i.test(label)) {
-          if (!/^\d+$/.test(value)) return 'Chỉ được nhập chữ số.'
-          if (/mã pin|pin/i.test(label) && value.length < 4) return 'Mã PIN phải có ít nhất 4 chữ số.'
-          if (/mã pin|pin/i.test(label) && value.length > 8) return 'Mã PIN không được quá 8 chữ số.'
-        }
-
-        if (/tài khoản|username|tên đăng nhập/i.test(label) && !/^[A-Za-z0-9._-]+$/.test(value)) {
-          return 'Tên đăng nhập chỉ được dùng chữ cái, số, dấu . _ hoặc -.'
-        }
-
-        if (field.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'Ngày không đúng định dạng.'
-      }
-
-      if (!field.checkValidity()) {
-        if (field.validity.rangeUnderflow && field instanceof HTMLInputElement) return `Giá trị không được nhỏ hơn ${field.min}.`
-        if (field.validity.rangeOverflow && field instanceof HTMLInputElement) return `Giá trị không được lớn hơn ${field.max}.`
-        if (field.validity.stepMismatch) return 'Giá trị không đúng bước số đã quy định.'
-        if (field.validity.badInput) return 'Giá trị nhập không đúng định dạng.'
-        if (field.validity.tooLong && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return `Nội dung không được vượt quá ${field.maxLength} ký tự.`
-        if (field.validity.tooShort && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return `Nội dung nhập quá ngắn (tối thiểu ${field.minLength} ký tự).`
-        if (field.validity.typeMismatch) return 'Giá trị nhập không đúng định dạng.'
-      }
-      return ''
-    }
-
-    const reportField = (
-      field: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
-      notify: boolean,
-    ) => {
-      const message = applyFieldValidation(field)
-      field.classList.toggle('field-validation-error', Boolean(message))
-      field.setAttribute('aria-invalid', message ? 'true' : 'false')
-      if (message && notify) showToast(message, 'error')
-      return message
-    }
-
     const onInvalid = (event: Event) => {
-      const field = event.target as HTMLElement
+      const field = event.target
       if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return
       event.preventDefault()
-      reportField(field, true)
+      const message = getFieldValidationMessage(field)
+      if (message) {
+        field.classList.add('field-validation-error')
+        field.setAttribute('aria-invalid', 'true')
+        showToast(message, 'error')
+      }
     }
 
     const onBlur = (event: FocusEvent) => {
-      const field = event.target as HTMLElement
-      if (field.matches(fieldSelector)) reportField(field as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, true)
-    }
-
-    const onInputOrChange = (event: Event) => {
-      const field = event.target as HTMLElement
+      const field = event.target
       if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return
-      if (field.classList.contains('field-validation-error') || field.validity?.customError) {
-        reportField(field, false)
+      const message = getFieldValidationMessage(field)
+      if (message) {
+        field.classList.add('field-validation-error')
+        field.setAttribute('aria-invalid', 'true')
+        showToast(message, 'error')
+      } else {
+        field.classList.remove('field-validation-error')
+        field.removeAttribute('aria-invalid')
       }
     }
 
-    const onSubmit = (event: SubmitEvent) => {
-      const form = event.target as HTMLFormElement
-      const fields = Array.from(form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(fieldSelector))
-      for (const field of fields) {
-        const message = reportField(field, false)
-        if (message) {
-          event.preventDefault()
-          showToast(message, 'error')
-          field.focus()
-          break
-        }
-      }
+    const clearInvalidState = (event: Event) => {
+      const field = event.target
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return
+      field.classList.remove('field-validation-error')
+      field.removeAttribute('aria-invalid')
     }
 
     document.addEventListener('invalid', onInvalid, true)
     document.addEventListener('focusout', onBlur, true)
-    document.addEventListener('input', onInputOrChange, true)
-    document.addEventListener('change', onInputOrChange, true)
-    document.addEventListener('submit', onSubmit, true)
+    document.addEventListener('input', clearInvalidState, true)
+    document.addEventListener('change', clearInvalidState, true)
+
+    const onApiError = (event: Event) => {
+      const customEvent = event as CustomEvent<{ message?: string; data?: unknown }>
+      const message = typeof customEvent.detail?.message === 'string'
+        ? customEvent.detail.message
+        : 'Yêu cầu không thành công.'
+      showToast(message, 'error')
+    }
+
+    window.addEventListener('app:api-error', onApiError)
 
     return () => {
       document.removeEventListener('invalid', onInvalid, true)
       document.removeEventListener('focusout', onBlur, true)
-      document.removeEventListener('input', onInputOrChange, true)
-      document.removeEventListener('change', onInputOrChange, true)
-      document.removeEventListener('submit', onSubmit, true)
+      document.removeEventListener('input', clearInvalidState, true)
+      document.removeEventListener('change', clearInvalidState, true)
+      window.removeEventListener('app:api-error', onApiError)
     }
   }, [showToast])
 

@@ -21,6 +21,26 @@ export type SupplierInput = {
   address?: string
 }
 
+export type SupplierItemInput = {
+  itemType: 'INGREDIENT' | 'PRODUCT'
+  ingredientId: number | null
+  productId: number | null
+  unitCost: number
+}
+
+export type SupplierWithItemsResult = {
+  supplier: SupplierRecord
+  items: Array<{
+    supplierItemId: number
+    supplierId: number
+    itemType: 'INGREDIENT' | 'PRODUCT'
+    ingredientId: number | null
+    productId: number | null
+    unitCost: number | string
+    effectiveDate: string
+  }>
+}
+
 export const supplier = {
   findAll() {
     return apiRequest<SupplierRecord[]>('catalog/suppliers')
@@ -34,6 +54,16 @@ export const supplier = {
     return apiRequest<SupplierRecord>('catalog/suppliers', {
       method: 'POST',
       body: JSON.stringify(input),
+    })
+  },
+
+  saveWithItems(input: SupplierInput, items: SupplierItemInput[], supplierId?: number) {
+    const endpoint = supplierId === undefined
+      ? 'catalog/suppliers/with-items'
+      : `catalog/suppliers/${supplierId}/with-items`
+    return apiRequest<SupplierWithItemsResult>(endpoint, {
+      method: supplierId === undefined ? 'POST' : 'PATCH',
+      body: JSON.stringify({ ...input, items }),
     })
   },
 

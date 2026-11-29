@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
+import { InventoryDisposalDetail } from './inventory-disposal-detail.js';
+import { InventoryDisposalTicket } from './inventory-disposal-ticket.js';
 import { InventoryDisposalController } from './inventory-disposal.controller.js';
-import { InventoryDisposalRepository } from './inventory-disposal.repository.js';
-import { InventoryDisposalService } from './inventory-disposal.service.js';
 
 @Module({
   controllers: [InventoryDisposalController],
-  providers: [InventoryDisposalService, InventoryDisposalRepository],
+  providers: [InventoryDisposalTicket, InventoryDisposalDetail],
 })
 export class InventoryDisposalModule {}

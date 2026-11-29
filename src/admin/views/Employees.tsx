@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { branch as branchApi, employee as employeeApi, role as roleApi } from '../lib/api'
 import type { EmployeeRecord } from '../lib/api/employee'
 import type { RoleRecord } from '../lib/api/role'
@@ -139,6 +140,17 @@ export default function Employees() {
     if (modal?.mode === 'edit' && form.pinCode && !/^\d{4,8}$/.test(form.pinCode)) {
       setError('Mã PIN mới phải gồm 4 đến 8 chữ số.')
       return
+    }
+    if (form.hourlyWage !== '' && (!Number.isFinite(Number(form.hourlyWage)) || Number(form.hourlyWage) < 0)) {
+      setError('Mức lương theo giờ không được âm.')
+      return
+    }
+    if (form.dob) {
+      const birthDate = new Date(`${form.dob}T00:00:00`)
+      if (Number.isNaN(birthDate.getTime()) || birthDate > new Date()) {
+        setError('Ngày sinh không hợp lệ hoặc nằm trong tương lai.')
+        return
+      }
     }
 
     setSaving(true)
@@ -297,7 +309,7 @@ export default function Employees() {
               </label>
               <label>
                 <span style={labelStyle}>Lương theo giờ (VNĐ)</span>
-                <input disabled={!isEditing} type="number" min="0" step="1000" value={form.hourlyWage} onChange={event => setForm({ ...form, hourlyWage: event.target.value })} style={inputStyle} placeholder="Để trống nếu chưa cấu hình" />
+                <NumericInput disabled={!isEditing} min="0" value={form.hourlyWage} onChange={event => setForm({ ...form, hourlyWage: event.target.value })} style={inputStyle} placeholder="Để trống nếu chưa cấu hình" />
               </label>
               {isEditing && (
                 <>

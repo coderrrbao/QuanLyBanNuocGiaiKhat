@@ -88,6 +88,14 @@ export default function Stores() {
       showToast('Vui lòng điền mã cơ sở và tên cơ sở!', 'error')
       return
     }
+    if (data.address.trim().length < 5) {
+      showToast('Địa chỉ cơ sở phải có ít nhất 5 ký tự.', 'error')
+      return
+    }
+    if (data.phone.trim() && !/^0[235789]\d{8,9}$/.test(data.phone.trim())) {
+      showToast('Số điện thoại cơ sở không đúng định dạng.', 'error')
+      return
+    }
 
     setError('')
     try {

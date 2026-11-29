@@ -18,6 +18,9 @@ type ErrorWithDetails = Error & {
 export class ApiExceptionFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
+    if (!(exception instanceof HttpException)) {
+      console.error('[API_EXCEPTION]', exception);
+    }
     const error = exception instanceof Error ? exception as ErrorWithDetails : null;
     const httpStatus = exception instanceof HttpException
       ? exception.getStatus()

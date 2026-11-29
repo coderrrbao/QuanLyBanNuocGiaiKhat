@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { customer, membershipTier } from '../lib/api'
 import type { CustomerRecord } from '../lib/api/customer'
 import type { MembershipTier } from '../lib/api/membershipTier'
@@ -105,6 +106,10 @@ export default function Customers() {
   const saveCustomer = async () => {
     if (!form.name.trim() || !form.phone.trim()) {
       setError('Vui lòng nhập họ tên và số điện thoại khách hàng.')
+      return
+    }
+    if (!/^0[35789]\d{8}$/.test(form.phone.trim())) {
+      setError('Số điện thoại phải gồm 10 chữ số và bắt đầu bằng đầu số hợp lệ.')
       return
     }
 
@@ -392,10 +397,10 @@ export default function Customers() {
               <input value={tierForm.tierName} onChange={event => setTierForm(previous => ({ ...previous, tierName: event.target.value }))} maxLength={100} style={{ display: 'block', width: '100%', marginTop: 5 }} />
             </label>
             <label style={{ display: 'block', marginBottom: 12 }}>Chiết khấu (%)
-              <input type="number" min="0" max="100" step="1" value={tierForm.discountPercentage} onChange={event => setTierForm(previous => ({ ...previous, discountPercentage: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
+              <NumericInput min="0" max="100" value={tierForm.discountPercentage} onChange={event => setTierForm(previous => ({ ...previous, discountPercentage: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
             </label>
             <label style={{ display: 'block', marginBottom: 16 }}>Chi tiêu tối thiểu
-              <input type="number" min="0" step="1000" value={tierForm.minSpendingRequired} onChange={event => setTierForm(previous => ({ ...previous, minSpendingRequired: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
+              <NumericInput min="0" value={tierForm.minSpendingRequired} onChange={event => setTierForm(previous => ({ ...previous, minSpendingRequired: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <button type="button" onClick={closeTierForm}>Hủy</button>

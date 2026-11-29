@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { counterInventory, inventory } from '../lib/api'
 import type { InventoryStockRecord } from '../lib/api/inventory'
@@ -650,10 +651,8 @@ export default function ShopStock({ branchId, branchName = '', onAudit, readOnly
               <div>
                 <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 4 }}>Số Lượng Xuất Ra Quầy Bar *</label>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <input
-                    type="number"
+                  <NumericInput
                     min="0.01"
-                    step="0.01"
                     value={exportQty}
                     onChange={e => setExportQty(e.target.value)}
                     style={{ width: '100%', padding: '7px 10px', fontSize: 13, fontWeight: 700, border: '1px solid #cbd5e1', borderRadius: 6 }}

@@ -1,18 +1,10 @@
 import { Module } from '@nestjs/common';
-import { BranchRepository } from './branch.repository.js';
+import { Branch } from './branch.js';
 import { BranchesController } from './branches.controller.js';
-import { BranchService } from './branch.service.js';
-import { BranchProductPriceController } from './branch-product-price.controller.js';
-import { BranchProductPriceRepository } from './branch-product-price.repository.js';
-import { BranchProductPriceService } from './branch-product-price.service.js';
+import { BranchProductPrice } from './branch-product-price.js';
 
 @Module({
-  controllers: [BranchesController, BranchProductPriceController],
-  providers: [
-    BranchService,
-    BranchRepository,
-    BranchProductPriceService,
-    BranchProductPriceRepository,
-  ],
+  controllers: [BranchesController],
+  providers: [Branch, BranchProductPrice],
 })
 export class BranchModule {}

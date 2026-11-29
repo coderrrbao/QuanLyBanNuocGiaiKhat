@@ -6,7 +6,7 @@ import {
   InventoryBatchQueryDto,
   InventoryStockQueryDto,
 } from './dto/batch.dto.js';
-import { InventoryBatchService } from './inventory-batch.service.js';
+import { InventoryBatch } from './inventory-batch.js';
 import {
   getAdminIdentity,
   type AuthenticatedRequest,
@@ -14,7 +14,7 @@ import {
 
 @Controller('inventory')
 export class InventoryBatchController {
-  constructor(private readonly batchService: InventoryBatchService) {}
+  constructor(private readonly inventoryBatch: InventoryBatch) {}
 
   @Get('stock')
   @Authorize('ADMIN', 'MANAGER', 'STAFF')
@@ -22,7 +22,7 @@ export class InventoryBatchController {
     const role = (request.user as { roleCode?: string } | undefined)?.roleCode?.toUpperCase();
     if (role === 'ADMIN' || role === 'MANAGER') {
       const identity = getAdminIdentity(request);
-      return this.batchService.findStock(identity.roleCode === 'MANAGER'
+      return this.inventoryBatch.findStock(identity.roleCode === 'MANAGER'
         ? { ...query, branchId: identity.branchId ?? undefined }
         : query);
     }
@@ -30,14 +30,14 @@ export class InventoryBatchController {
     if (identity.branchId === null) {
       throw new BadRequestException('Tài khoản nhân viên cần thuộc một chi nhánh.');
     }
-    return this.batchService.findStock({ ...query, branchId: identity.branchId });
+    return this.inventoryBatch.findStock({ ...query, branchId: identity.branchId });
   }
 
   @Get('batches')
   @Authorize('ADMIN', 'MANAGER')
   findBatches(@Query() query: InventoryBatchQueryDto, @Req() request: AuthenticatedRequest) {
     const identity = getAdminIdentity(request);
-    return this.batchService.findBatches(identity.roleCode === 'MANAGER'
+    return this.inventoryBatch.findBatches(identity.roleCode === 'MANAGER'
       ? { ...query, branchId: identity.branchId ?? undefined }
       : query);
   }

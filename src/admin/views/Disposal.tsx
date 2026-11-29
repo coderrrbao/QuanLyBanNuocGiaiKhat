@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTickets } from '../lib/api'
 import type { Store } from '../data/mockData'
@@ -290,7 +291,7 @@ export default function Disposal({ currentStoreId = 2, currentStoreName = '', is
                     <td style={tdStyle}><strong>{batch.itemName}</strong><div style={mutedStyle}>{batch.batchCode} · {batch.unit}</div></td>
                     <td style={tdStyle}>{batch.expiryDate.slice(0, 10)}</td>
                     <td style={{ ...tdStyle, textAlign: 'right' }}>{toNumber(batch.remainingQuantity)}</td>
-                    <td style={tdStyle}><input type="number" min="0" max={toNumber(batch.remainingQuantity)} step="0.01" value={quantities[batch.batchId] ?? ''} onChange={event => setQuantities(previous => ({ ...previous, [batch.batchId]: event.target.value }))} style={{ ...inputStyle, width: 130 }} aria-label={`Số lượng hủy lô ${batch.batchCode}`} /></td>
+                    <td style={tdStyle}><NumericInput min="0" max={toNumber(batch.remainingQuantity)} value={quantities[batch.batchId] ?? ''} onChange={event => setQuantities(previous => ({ ...previous, [batch.batchId]: event.target.value }))} style={{ ...inputStyle, width: 130 }} aria-label={`Số lượng hủy lô ${batch.batchCode}`} /></td>
                   </tr>
                 ))}
               </tbody>

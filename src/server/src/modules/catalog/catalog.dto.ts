@@ -6,11 +6,20 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsArray,
+  Matches,
   Max,
   MaxLength,
   Min,
   MinLength,
+  Validate,
+  ValidateIf,
+  ValidateNested,
+  ValidationArguments,
+  ValidatorConstraint,
+  ValidatorConstraintInterface,
 } from 'class-validator';
+import { VIETNAMESE_CONTACT_PHONE_PATTERN } from '../../common/validation-patterns.js';
 
 const trim = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
@@ -20,6 +29,23 @@ const trimEmail = ({ value }: { value: unknown }) =>
     : typeof value === 'string'
       ? value.trim()
       : value;
+const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+
+@ValidatorConstraint({ name: 'supplierItemTarget', async: false })
+class SupplierItemTargetConstraint implements ValidatorConstraintInterface {
+  validate(itemType: unknown, args: ValidationArguments): boolean {
+    const item = args.object as SupplierItemInputDto;
+    return itemType === 'INGREDIENT'
+      ? Number.isInteger(item.ingredientId) && Number(item.ingredientId) > 0 && item.productId == null
+      : itemType === 'PRODUCT'
+        ? Number.isInteger(item.productId) && Number(item.productId) > 0 && item.ingredientId == null
+        : false;
+  }
+
+  defaultMessage(): string {
+    return 'Mỗi mặt hàng phải liên kết đúng một nguyên liệu hoặc sản phẩm.';
+  }
+}
 
 export class CreateIngredientDto {
   @Transform(trim)
@@ -106,6 +132,7 @@ export class CreateSupplierDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
+  @Matches(VIETNAMESE_CONTACT_PHONE_PATTERN)
   @MaxLength(20)
   phoneNumber?: string | null;
 
@@ -157,6 +184,7 @@ export class UpdateSupplierDto {
   @IsOptional()
   @Transform(trim)
   @IsString()
+  @Matches(VIETNAMESE_CONTACT_PHONE_PATTERN)
   @MaxLength(20)
   phoneNumber?: string | null;
 
@@ -190,6 +218,43 @@ export class UpdateSupplierDto {
   address?: string | null;
 }
 
+export class SupplierItemInputDto {
+  @IsIn(['INGREDIENT', 'PRODUCT'])
+  @Validate(SupplierItemTargetConstraint)
+  itemType!: 'INGREDIENT' | 'PRODUCT';
+
+  @ValidateIf(input => input.itemType === 'INGREDIENT')
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  ingredientId?: number | null;
+
+  @ValidateIf(input => input.itemType === 'PRODUCT')
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  productId?: number | null;
+
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  unitCost!: number;
+}
+
+export class CreateSupplierWithItemsDto extends CreateSupplierDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SupplierItemInputDto)
+  items!: SupplierItemInputDto[];
+}
+
+export class UpdateSupplierWithItemsDto extends CreateSupplierDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => SupplierItemInputDto)
+  items!: SupplierItemInputDto[];
+}
+
 export class CreateSupplierItemDto {
   @Type(() => Number)
   @IsInt()
@@ -218,6 +283,7 @@ export class CreateSupplierItemDto {
 
   @IsOptional()
   @IsString()
+  @Matches(datePattern)
   effectiveDate?: string;
 }
 
@@ -230,5 +296,6 @@ export class UpdateSupplierItemDto {
 
   @IsOptional()
   @IsString()
+  @Matches(datePattern)
   effectiveDate?: string;
 }

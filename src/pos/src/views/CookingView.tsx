@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import {
   semiProduct,
   type SemiProductBatch,
@@ -250,7 +251,7 @@ export default function CookingView({ onBack }: Props) {
             </label>
             <label className="block text-xs font-bold" style={{ color: '#94A3B8' }}>
               Số mẻ
-              <input type="number" min="0.01" max="99.99" step="0.01" value={batchCount}
+              <NumericInput min="0.01" max="99.99" value={batchCount}
                 onChange={event => setBatchCount(event.target.value)}
                 className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
                 style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
@@ -407,7 +408,7 @@ export default function CookingView({ onBack }: Props) {
                 <h2 className="text-lg font-black">Sửa mẻ {editingBatch.batchCode}</h2>
                 <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>Chỉ sửa được mẻ chưa sử dụng, chưa hết hạn và do bạn tạo trong ca hiện tại.</p>
                 <label className="mt-4 block text-xs font-bold" style={{ color: '#94A3B8' }}>Số mẻ
-                  <input type="number" min="0.01" max="99.99" step="0.01" value={editCount}
+                  <NumericInput min="0.01" max="99.99" value={editCount}
                     onChange={event => setEditCount(event.target.value)}
                     className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
                     style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
@@ -430,7 +431,7 @@ export default function CookingView({ onBack }: Props) {
                 <h2 className="text-lg font-black">Cập nhật lượng còn lại</h2>
                 <p className="mt-1 text-xs" style={{ color: '#94A3B8' }}>{remainingBatch.semiProductName} · tồn hiện tại {amount(remainingBatch.remainingQuantity)} {remainingBatch.outputUnit}. Chỉ được giảm tồn, không tăng tồn thủ công.</p>
                 <label className="mt-4 block text-xs font-bold" style={{ color: '#94A3B8' }}>Số lượng đếm được
-                  <input type="number" min="0" max={Number(remainingBatch.remainingQuantity)} step="0.01" value={remainingQuantity}
+                  <NumericInput min="0" max={Number(remainingBatch.remainingQuantity)} value={remainingQuantity}
                     onChange={event => setRemainingQuantity(event.target.value)}
                     className="mt-1 w-full rounded-xl px-3 py-2.5 text-sm"
                     style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />

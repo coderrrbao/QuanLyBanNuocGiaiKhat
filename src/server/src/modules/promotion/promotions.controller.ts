@@ -22,12 +22,12 @@ import {
   PosVoucherValidationDto,
   UpdatePromotionDto,
 } from './promotion.dto.js';
-import { PromotionService } from './promotion.service.js';
+import { Promotion } from './promotion.js';
 
 @Controller('promotion')
 @Authorize('ADMIN')
 export class PromotionsController {
-  constructor(private readonly promotionService: PromotionService) {}
+  constructor(private readonly promotion: Promotion) {}
 
   @Post('pos-vouchers/eligible')
   @Authorize('ADMIN', 'STAFF')
@@ -36,7 +36,7 @@ export class PromotionsController {
     if (identity.branchId === null) {
       throw new BadRequestException('Không xác định được chi nhánh cho máy POS.');
     }
-    return this.promotionService.findPosEligibleVouchers(body, identity.branchId);
+    return this.promotion.findPosEligibleVouchers(body, identity.branchId);
   }
 
   @Post('pos-vouchers/validate')
@@ -46,23 +46,23 @@ export class PromotionsController {
     if (identity.branchId === null) {
       throw new BadRequestException('Không xác định được chi nhánh cho máy POS.');
     }
-    return this.promotionService.validatePosVoucher(body, identity.branchId);
+    return this.promotion.validatePosVoucher(body, identity.branchId);
   }
 
   @Post()
   @Authorize('ADMIN')
   create(@Body() body: CreatePromotionDto) {
-    return this.promotionService.create(body);
+    return this.promotion.create(body);
   }
 
   @Get()
   findAll() {
-    return this.promotionService.findAll();
+    return this.promotion.findAll();
   }
 
   @Get('id/:id')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.promotionService.getById(id);
+    return this.promotion.getById(id);
   }
 
   @Get('voucher/:voucherCode')
@@ -74,30 +74,30 @@ export class PromotionsController {
   ) {
     const identity = getPosIdentity(request);
     if (identity.roleCode !== 'ADMIN') {
-      return this.promotionService.verifyVoucher(params.voucherCode, identity.branchId);
+      return this.promotion.getValidVoucher(params.voucherCode, identity.branchId ?? undefined);
     }
-    if (branchId === undefined) return this.promotionService.verifyVoucher(params.voucherCode);
+    if (branchId === undefined) return this.promotion.getValidVoucher(params.voucherCode);
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
       throw new BadRequestException('branchId must be a positive integer.');
     }
-    return this.promotionService.verifyVoucher(params.voucherCode, parsedBranchId);
+    return this.promotion.getValidVoucher(params.voucherCode, parsedBranchId);
   }
 
   @Get(':code')
   findByCode(@Param() params: CodeParamsDto) {
-    return this.promotionService.findOne(params.code);
+    return this.promotion.getByCode(params.code);
   }
 
   @Put(':code')
   @Authorize('ADMIN')
   update(@Param() params: CodeParamsDto, @Body() body: UpdatePromotionDto) {
-    return this.promotionService.update(params.code, body);
+    return this.promotion.update(params.code, body);
   }
 
   @Delete(':code')
   @Authorize('ADMIN')
   delete(@Param() params: CodeParamsDto) {
-    return this.promotionService.delete(params.code);
+    return this.promotion.delete(params.code);
   }
 }

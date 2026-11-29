@@ -5,7 +5,6 @@ import {
   IsNumber,
   IsOptional,
   IsString,
-  IsUrl,
   Matches,
   MaxLength,
   Min,
@@ -15,8 +14,8 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
+import { VIETNAMESE_MOBILE_PHONE_PATTERN } from '../../common/validation-patterns.js';
 
-const phonePattern = /^0[35789][0-9]{8}$/;
 const pinPattern = /^\d{4,8}$/;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -39,7 +38,7 @@ class NewPinIsDifferentConstraint implements ValidatorConstraintInterface {
 export class PosLoginDto {
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_MOBILE_PHONE_PATTERN)
   phoneNumber!: string;
 
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
@@ -63,7 +62,7 @@ export class CreateEmployeeDto {
 
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_MOBILE_PHONE_PATTERN)
   phoneNumber!: string;
 
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
@@ -98,7 +97,8 @@ export class CreateEmployeeDto {
   dob?: string | null;
 
   @IsOptional()
-  @IsUrl()
+  @IsString()
+  @MaxLength(2048)
   imageUrl?: string | null;
 }
 
@@ -113,7 +113,7 @@ export class UpdateEmployeeDto {
   @IsOptional()
   @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
   @IsString()
-  @Matches(phonePattern)
+  @Matches(VIETNAMESE_MOBILE_PHONE_PATTERN)
   phoneNumber?: string;
 
   @IsOptional()
@@ -150,7 +150,8 @@ export class UpdateEmployeeDto {
   dob?: string | null;
 
   @IsOptional()
-  @IsUrl()
+  @IsString()
+  @MaxLength(2048)
   imageUrl?: string | null;
 }
 

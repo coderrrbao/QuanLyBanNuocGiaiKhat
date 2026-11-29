@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import NumericInput from '../components/NumericInput'
 import { shift } from '../lib/api';
 
 interface Props {
@@ -144,7 +145,7 @@ export default function ShiftCloseModal({ onClose, onConfirm }: Props) {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-xs font-semibold" style={{ color: '#94A3B8' }}>💵 Tiền mặt thực tế cuối ca (bắt buộc)</label>
-                    <input type="number" min="0" step="1" required value={cashAmount}
+                    <NumericInput min="0" required value={cashAmount}
                       disabled={saving}
                       onChange={e => { setCashAmount(e.target.value); setApiError(''); }}
                       placeholder={String(summary?.expectedCash ?? '')}

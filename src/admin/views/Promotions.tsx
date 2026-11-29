@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { branch as branchApi, promotion as promotionApi } from '../lib/api'
 import type { PromotionRecord } from '../lib/api/promotion'
 import { apiRequest } from '../lib/api/client'
@@ -160,6 +161,10 @@ export default function Promotions() {
     }
     if (editing.startDate > editing.endDate) {
       setError('Ngày bắt đầu không được lớn hơn ngày kết thúc.')
+      return
+    }
+    if (!Number.isFinite(editing.discountPercentage) || editing.discountPercentage < 0 || editing.discountPercentage > 100) {
+      setError('Phần trăm giảm phải nằm trong khoảng từ 0 đến 100.')
       return
     }
     setSaving(true)
@@ -526,7 +531,7 @@ export default function Promotions() {
                 </select>
               </label>
               <label style={{ fontSize: 12 }}>Giảm (%)
-                <input type="number" min="0" max="100" value={editing.discountPercentage} onChange={event => setEditing({ ...editing, discountPercentage: Number(event.target.value) })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
+                <NumericInput min="0" max="100" value={editing.discountPercentage} onChange={event => setEditing({ ...editing, discountPercentage: Number(event.target.value) })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />
               </label>
               <label style={{ fontSize: 12 }}>Ngày bắt đầu
                 <input type="date" value={editing.startDate} onChange={event => setEditing({ ...editing, startDate: event.target.value })} style={{ display: 'block', width: '100%', marginTop: 4, padding: 8 }} />

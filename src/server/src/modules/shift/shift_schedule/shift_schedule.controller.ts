@@ -13,31 +13,31 @@ import { Authorize } from '../../../common/decorators/authorize.decorator.js';
 import { CreateShiftScheduleDto } from './dto/create-shift-schedule.dto.js';
 import { ShiftScheduleQueryDto } from './dto/shift-schedule-query.dto.js';
 import { UpdateShiftScheduleDto } from './dto/update-shift-schedule.dto.js';
-import { ShiftScheduleService } from './shift_schedule.service.js';
+import { ShiftSchedule } from './shift-schedule.js';
 
 @Controller('shift/schedule')
 @Authorize('ADMIN')
 export class ShiftScheduleController {
-  constructor(private readonly scheduleService: ShiftScheduleService) {}
+  constructor(private readonly schedule: ShiftSchedule) {}
 
   @Get()
   findAll(@Query() query: ShiftScheduleQueryDto) {
-    return this.scheduleService.findAll(query);
+    return this.schedule.findAll(query);
   }
 
   @Get('employee/:employeeId')
   findByEmployee(@Param('employeeId', ParseIntPipe) employeeId: number) {
-    return this.scheduleService.findByEmployee(employeeId);
+    return this.schedule.findByEmployee(employeeId);
   }
 
   @Get(':id')
   findById(@Param('id', ParseIntPipe) id: number) {
-    return this.scheduleService.findById(id);
+    return this.schedule.findById(id);
   }
 
   @Post()
   create(@Body() input: CreateShiftScheduleDto) {
-    return this.scheduleService.create(input);
+    return this.schedule.create(input);
   }
 
   @Put(':id')
@@ -45,11 +45,11 @@ export class ShiftScheduleController {
     @Param('id', ParseIntPipe) id: number,
     @Body() input: UpdateShiftScheduleDto,
   ) {
-    return this.scheduleService.update(id, input);
+    return this.schedule.update(id, input);
   }
 
   @Delete(':id')
   delete(@Param('id', ParseIntPipe) id: number) {
-    return this.scheduleService.delete(id);
+    return this.schedule.delete(id);
   }
 }

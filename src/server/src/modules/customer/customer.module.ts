@@ -1,10 +1,9 @@
 import { Module } from '@nestjs/common';
-import { CustomerRepository } from './customer.repository.js';
+import { Customer } from './customer.js';
 import { CustomersController } from './customers.controller.js';
-import { CustomerService } from './customer.service.js';
 
 @Module({
   controllers: [CustomersController],
-  providers: [CustomerService, CustomerRepository],
+  providers: [Customer],
 })
 export class CustomerModule {}

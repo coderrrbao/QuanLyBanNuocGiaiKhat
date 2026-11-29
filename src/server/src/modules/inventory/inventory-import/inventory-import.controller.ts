@@ -16,26 +16,26 @@ import {
   getAdminIdentity,
   type AuthenticatedRequest,
 } from '../inventory-auth.js';
-import { InventoryImportService } from './inventory-import.service.js';
+import { InventoryImportTicket } from './inventory-import-ticket.js';
 
 @Controller('inventory')
 @Authorize('ADMIN')
 export class InventoryImportController {
-  constructor(private readonly inventoryService: InventoryImportService) {}
+  constructor(private readonly inventoryImportTicket: InventoryImportTicket) {}
 
   @Get('import-tickets')
   findImportTickets(@Query('branchId') branchId?: string) {
-    if (branchId === undefined) return this.inventoryService.findImportTickets();
+    if (branchId === undefined) return this.inventoryImportTicket.findImportTickets();
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
       throw new BadRequestException('branchId must be a positive integer.');
     }
-    return this.inventoryService.findImportTickets(parsedBranchId);
+    return this.inventoryImportTicket.findImportTickets(parsedBranchId);
   }
 
   @Get('import-tickets/:id')
   getImportTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.inventoryService.getImportTicketById(id);
+    return this.inventoryImportTicket.getImportTicketById(id);
   }
 
   @Post('import-tickets')
@@ -44,7 +44,7 @@ export class InventoryImportController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.inventoryService.createImportTicket(
+    return this.inventoryImportTicket.createImportTicket(
       input,
       identity.employeeId,
       identity.employeeName,
@@ -58,7 +58,7 @@ export class InventoryImportController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.inventoryService.updateImportTicket(
+    return this.inventoryImportTicket.updateImportTicket(
       id,
       input,
       identity.employeeId,
@@ -67,6 +67,6 @@ export class InventoryImportController {
 
   @Patch('import-tickets/:id/cancel')
   cancelImportTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.inventoryService.cancelImportTicket(id);
+    return this.inventoryImportTicket.cancelImportTicket(id);
   }
 }

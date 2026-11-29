@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { employee, inventory } from '../lib/api'
 import type {
   CounterDisposalTicketRecord,
@@ -204,7 +205,7 @@ export default function CancellationView({ onBack }: Props) {
               </label>
               <label className="text-xs font-bold" style={{ color: '#94A3B8' }}>
                 Số lượng hủy
-                <input type="number" min="0.01" step="0.01" value={quantityInput}
+                <NumericInput min="0.01" value={quantityInput}
                   onChange={event => setQuantityInput(event.target.value)} disabled={submitting}
                   className="mt-2 w-full rounded-xl px-3 py-3 text-sm outline-none"
                   style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />
@@ -244,7 +245,7 @@ export default function CancellationView({ onBack }: Props) {
                         <td className="px-3 py-3 font-semibold">{batch.itemName}<span className="block text-xs font-normal" style={{ color: '#64748B' }}>{batch.batchCode}</span></td>
                         <td className="px-3 py-3">{quantity(batch.remainingQuantity)} {batch.unit}</td>
                         <td className="px-3 py-3">
-                          <input type="number" min="0.01" max={batch.remainingQuantity} step="0.01"
+                          <NumericInput min="0.01" max={batch.remainingQuantity}
                             value={detail.quantity || ''} onChange={event => updateDetailQuantity(detail.counterId, event.target.value)}
                             className="w-24 rounded-lg px-2 py-2 outline-none"
                             style={{ background: 'var(--muted)', border: '1px solid var(--border)', color: 'var(--foreground)' }} />

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTransfer as transferApi } from '../lib/api'
 import type { Store } from '../data/mockData'
@@ -347,11 +348,9 @@ export default function WarehouseTransfer() {
                     <td style={{ padding: '9px 12px', color: '#475569' }}>{batch.expiryDate.slice(0, 10)}</td>
                     <td style={{ padding: '9px 12px', textAlign: 'right', color: '#0f172a' }}>{toNumber(batch.remainingQuantity)} {batch.unit}</td>
                     <td style={{ padding: '9px 12px' }}>
-                      <input
-                        type="number"
+                      <NumericInput
                         min="0"
                         max={toNumber(batch.remainingQuantity)}
-                        step="0.01"
                         value={quantities[batch.batchId] ?? ''}
                         onChange={event => setQuantities(previous => ({ ...previous, [batch.batchId]: event.target.value }))}
                         aria-label={`Số lượng điều chuyển lô ${batch.batchCode}`}

@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { apiRequest } from '../lib/api/client'
 import { ingredient as ingredientApi, product as productApi } from '../lib/api'
@@ -996,8 +997,7 @@ export default function Recipes() {
 
               <div style={{ gridColumn: 'span 2' }}>
                 <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 4 }}>Giá niêm yết (VNĐ)</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingDrink.sellingPrice}
                   onChange={e => setEditingDrink({ ...editingDrink, sellingPrice: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 5, fontWeight: 700 }}
@@ -1047,8 +1047,7 @@ export default function Recipes() {
                   </select>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: 110 }}>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       value={it.amount}
                       onChange={e => {
@@ -1135,8 +1134,7 @@ export default function Recipes() {
                 <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 4 }}>
                   Sản lượng thu được chuẩn ({editingSemi.outputUnit})
                 </label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingSemi.batchOutput}
                   onChange={e => setEditingSemi({ ...editingSemi, batchOutput: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 5, fontWeight: 700 }}
@@ -1145,8 +1143,7 @@ export default function Recipes() {
 
               <div>
                 <label style={{ fontSize: 11.5, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 4 }}>Hạn dùng (Giờ)</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingSemi.shelfLifeHours}
                   onChange={e => setEditingSemi({ ...editingSemi, shelfLifeHours: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 5 }}
@@ -1198,8 +1195,7 @@ export default function Recipes() {
                   </select>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, width: 100 }}>
-                    <input
-                      type="number"
+                    <NumericInput
                       min={0}
                       value={ing.amount}
                       onChange={e => {

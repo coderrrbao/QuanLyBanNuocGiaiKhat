@@ -1,6 +1,8 @@
 import React, { useEffect, useState, ChangeEvent } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { apiRequest, allowedToppings, branch as branchApi, product as productApi, storePrice as storePriceApi, topping as toppingApi } from '../lib/api'
+import { ApiError } from '../lib/api/client'
 import type { ProductRecord, ProductInput } from '../lib/api/product'
 import type { ToppingRecord, ToppingSource } from '../lib/api/topping'
 import type { BranchProductPriceRecord } from '../lib/api/resource'
@@ -227,7 +229,6 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
   const [toppingSources, setToppingSources] = useState<ToppingSource[]>([])
   const [retailStores, setRetailStores] = useState<Array<{ id: number; name: string; code: string }>>([])
   const [loadingCatalog, setLoadingCatalog] = useState(true)
-  const [apiError, setApiError] = useState('')
 
   const [selectedProductId, setSelectedProductId] = useState<number>(0)
   const [selectedToppingId, setSelectedToppingId] = useState<number>(0)
@@ -270,10 +271,11 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         if (!branches.data.some(branch => branch.id === storeId) && branches.data[0]) {
           setSelectedPriceStore(branches.data[0].id)
         }
-        setApiError('')
       })
       .catch(reason => {
-        if (active) setApiError(reason instanceof Error ? reason.message : 'Không tải được dữ liệu thực đơn.')
+        if (active && !(reason instanceof ApiError)) {
+          showToast(reason instanceof Error ? reason.message : 'Không tải được dữ liệu thực đơn.', 'error')
+        }
       })
       .finally(() => {
         if (active) setLoadingCatalog(false)
@@ -305,7 +307,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         })
       })
       .catch(reason => {
-        if (active) setApiError(reason instanceof Error ? reason.message : 'Không tải được bảng giá chi nhánh.')
+        if (active && !(reason instanceof ApiError)) {
+          showToast(reason instanceof Error ? reason.message : 'Không tải được bảng giá chi nhánh.', 'error')
+        }
       })
     return () => { active = false }
   }, [selectedPriceStore])
@@ -342,14 +346,26 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
   const handleSaveProduct = async () => {
     if (!editingProduct) return
-    setApiError('')
+    let imageUrl: string | undefined
+    try {
+      if (editingProduct.imageFile) {
+        imageUrl = await productApi.uploadImage(editingProduct.imageFile)
+      } else if (editingProduct.imagePreview.startsWith('http')) {
+        imageUrl = editingProduct.imagePreview
+      }
+    } catch (reason) {
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không tải được ảnh sản phẩm.', 'error')
+      }
+      return
+    }
     const payload: ProductInput = {
       productCode: editingProduct.productCode,
       name: editingProduct.productName.trim(),
       categoryId: editingProduct.categoryId,
       price: editingProduct.price,
       type: editingProduct.productType,
-      ...(editingProduct.imagePreview.startsWith('http') && { imageUrl: editingProduct.imagePreview }),
+      ...(imageUrl !== undefined && { imageUrl }),
       volume: editingProduct.volume || null,
       unit: editingProduct.unit,
       processingStatus: editingProduct.isActive ? 'active' : 'hidden',
@@ -377,13 +393,14 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       setSelectedProductId(saved.productId)
       setEditingProduct(null)
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không lưu được sản phẩm.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không lưu được sản phẩm.', 'error')
+      }
     }
   }
 
   const handleSaveTopping = async () => {
     if (!editingTopping) return
-    setApiError('')
     try {
       const payload = {
         toppingCode: editingTopping.toppingCode,
@@ -405,7 +422,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       setSelectedToppingId(saved.toppingId)
       setEditingTopping(null)
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không lưu được topping.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không lưu được topping.', 'error')
+      }
     }
   }
 
@@ -417,7 +436,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       setProductsList(next)
       setSelectedProductId(next[0]?.productId ?? 0)
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không xóa được sản phẩm.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không xóa được sản phẩm.', 'error')
+      }
     }
   }
 
@@ -429,7 +450,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       setToppingsList(next)
       setSelectedToppingId(next[0]?.toppingId ?? 0)
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không xóa được topping.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không xóa được topping.', 'error')
+      }
     }
   }
 
@@ -459,9 +482,10 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         delete next[key]
         return next
       })
-      setApiError('')
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không thể khôi phục giá chuẩn.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không thể khôi phục giá chuẩn.', 'error')
+      }
     }
   }
 
@@ -483,9 +507,10 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         keys.forEach(key => delete next[key])
         return next
       })
-      setApiError('')
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không thể khôi phục bảng giá.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không thể khôi phục bảng giá.', 'error')
+      }
     }
   }
 
@@ -503,10 +528,11 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         saved.forEach(record => { next[`${record.branchId}-${record.productId}`] = record })
         return next
       })
-      setApiError('')
       showToast(`Đã lưu bảng giá chi nhánh ${currentStoreInfo?.name ?? ''}.`)
     } catch (reason) {
-      setApiError(reason instanceof Error ? reason.message : 'Không lưu được bảng giá.')
+      if (!(reason instanceof ApiError)) {
+        showToast(reason instanceof Error ? reason.message : 'Không lưu được bảng giá.', 'error')
+      }
     }
   }
 
@@ -589,7 +615,6 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
         </div>
       </div>
 
-      {apiError && <p role="alert" style={{ color: '#b91c1c', margin: '0 0 12px' }}>{apiError}</p>}
       {loadingCatalog && <p style={{ color: '#64748b', margin: '0 0 12px' }}>Đang tải dữ liệu thực đơn...</p>}
 
       {/* 2. Thanh Tabs Điều Hướng & Bộ Lọc */}
@@ -990,9 +1015,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                         {/* 3. Input Chênh lệch */}
                         <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <input
-                              type="number"
-                              step="500"
+                            <NumericInput
                               value={diff === 0 ? '' : diff}
                               placeholder="±0"
                               onChange={e => handleDiffChange(p.productId, p.price, Number(e.target.value))}
@@ -1021,9 +1044,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                             justifyContent: 'center',
                             gap: 6
                           }}>
-                            <input
-                              type="number"
-                              step="500"
+                            <NumericInput
                               value={currentPrice}
                               onChange={e => handlePriceChange(p.productId, Number(e.target.value))}
                               style={{
@@ -1150,8 +1171,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Giá niêm yết (VNĐ)</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingProduct.price}
                   onChange={e => setEditingProduct({ ...editingProduct, price: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, fontWeight: 700 }}
@@ -1160,8 +1180,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Định mức ({editingProduct.unit})</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingProduct.volume}
                   onChange={e => setEditingProduct({ ...editingProduct, volume: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
@@ -1255,8 +1274,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Phụ thu (VNĐ)</label>
-                <input
-                  type="number"
+                <NumericInput
                   value={editingTopping.price}
                   onChange={e => setEditingTopping({ ...editingTopping, price: parseInt(e.target.value) || 0 })}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, fontWeight: 700 }}
@@ -1266,8 +1284,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Định mức / phần</label>
                 <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-                  <input
-                    type="number"
+                  <NumericInput
                     value={editingTopping.standardQuantity}
                     onChange={e => setEditingTopping({ ...editingTopping, standardQuantity: parseFloat(e.target.value) || 0 })}
                     style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}

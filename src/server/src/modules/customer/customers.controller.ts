@@ -2,49 +2,49 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { PhoneParamsDto } from '../../common/dto/phone-params.dto.js';
 import { CreateCustomerDto, PosCustomerLookupDto, UpdateCustomerDto } from './customer.dto.js';
-import { CustomerService } from './customer.service.js';
+import { Customer } from './customer.js';
 
 @Controller('customer')
 @Authorize('ADMIN')
 export class CustomersController {
-  constructor(private readonly customerService: CustomerService) {}
+  constructor(private readonly customer: Customer) {}
 
   @Post('pos-lookup')
   @Authorize('ADMIN', 'STAFF')
   posLookup(@Body() body: PosCustomerLookupDto) {
-    return this.customerService.findOne(body.phoneNumber);
+    return this.customer.getByPhone(body.phoneNumber);
   }
 
   @Get('id/:id')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.customerService.getById(id);
+    return this.customer.getById(id);
   }
 
   @Get(':phone')
   @Authorize('ADMIN', 'STAFF')
   findByPhone(@Param() params: PhoneParamsDto) {
-    return this.customerService.findOne(params.phone);
+    return this.customer.getByPhone(params.phone);
   }
 
   @Post()
   create(@Body() body: CreateCustomerDto) {
-    return this.customerService.create(body);
+    return this.customer.create(body);
   }
 
   @Put(':phone')
   updateByPhone(@Param() params: PhoneParamsDto, @Body() body: UpdateCustomerDto) {
-    return this.customerService.update(params.phone, body);
+    return this.customer.updateByPhone(params.phone, body);
   }
 
   @Get()
   @Authorize('ADMIN')
   findAll() {
-    return this.customerService.findAll();
+    return this.customer.findAll();
   }
 
   @Delete(':phone')
   @Authorize('ADMIN')
   deleteByPhone(@Param() params: PhoneParamsDto) {
-    return this.customerService.delete(params.phone);
+    return this.customer.deleteByPhone(params.phone);
   }
 }

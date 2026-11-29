@@ -16,12 +16,12 @@ import {
   type AuthenticatedRequest,
 } from '../inventory-auth.js';
 import { CreateTransferTicketDto } from './dto/create-transfer-ticket.dto.js';
-import { InventoryTransferService } from './inventory-transfer.service.js';
+import { InventoryTransferTicket } from './inventory-transfer-ticket.js';
 
 @Controller('inventory/transfers')
 @Authorize('ADMIN')
 export class InventoryTransferController {
-  constructor(private readonly transferService: InventoryTransferService) {}
+  constructor(private readonly transferTicket: InventoryTransferTicket) {}
 
   @Get()
   @Authorize('ADMIN', 'MANAGER')
@@ -31,14 +31,14 @@ export class InventoryTransferController {
   ) {
     const identity = getAdminIdentity(request);
     if (identity.roleCode === 'MANAGER') {
-      return this.transferService.findTickets(identity.branchId, true);
+      return this.transferTicket.findTickets(identity.branchId, true);
     }
-    if (branchId === undefined) return this.transferService.findTickets();
+    if (branchId === undefined) return this.transferTicket.findTickets();
     const parsedBranchId = Number(branchId);
     if (!Number.isInteger(parsedBranchId) || parsedBranchId < 1) {
       throw new BadRequestException('branchId must be a positive integer.');
     }
-    return this.transferService.findTickets(parsedBranchId);
+    return this.transferTicket.findTickets(parsedBranchId);
   }
 
   @Get(':id')
@@ -48,7 +48,7 @@ export class InventoryTransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.transferService.getTicketById(
+    return this.transferTicket.getTicketById(
       id,
       identity.roleCode === 'MANAGER' ? identity.branchId : undefined,
     );
@@ -60,7 +60,7 @@ export class InventoryTransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     const { employeeId } = getAdminIdentity(request);
-    return this.transferService.createTicket(input, employeeId);
+    return this.transferTicket.createTicket(input, employeeId);
   }
 
   @Patch(':id')
@@ -68,17 +68,17 @@ export class InventoryTransferController {
     @Param('id', ParseIntPipe) id: number,
     @Body() input: CreateTransferTicketDto,
   ) {
-    return this.transferService.updateTicket(id, input);
+    return this.transferTicket.updateTicket(id, input);
   }
 
   @Patch(':id/cancel')
   cancelTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.transferService.cancelTicket(id);
+    return this.transferTicket.cancelTicket(id);
   }
 
   @Post(':id/dispatch')
   dispatchTicket(@Param('id', ParseIntPipe) id: number) {
-    return this.transferService.dispatchTicket(id);
+    return this.transferTicket.dispatchTicket(id);
   }
 
   @Post(':id/receive')
@@ -88,7 +88,7 @@ export class InventoryTransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.transferService.receiveTicket(
+    return this.transferTicket.receiveTicket(
       id,
       identity.employeeId,
       identity.roleCode === 'MANAGER' ? identity.branchId : undefined,

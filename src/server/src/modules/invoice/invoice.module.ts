@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
-import { InvoiceRepository } from './invoice.repository.js';
+import { Invoice } from './invoice.js';
 import { InvoicesController } from './invoices.controller.js';
-import { InvoiceService } from './invoice.service.js';
 
 @Module({
   controllers: [InvoicesController],
-  providers: [InvoiceService, InvoiceRepository],
+  providers: [Invoice],
+  exports: [Invoice],
 })
 export class InvoiceModule {}

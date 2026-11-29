@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, inventory as inventoryApi, inventoryTickets } from '../lib/api'
 import type { Store } from '../data/mockData'
@@ -306,7 +307,7 @@ export default function Inventory({ storeId, storeName }: { storeId?: number; st
                     <td style={tdStyle}><strong>{batch.itemName}</strong><div style={mutedStyle}>{batch.batchCode} · HSD {batch.expiryDate.slice(0, 10)} · {batch.unit}</div></td>
                     <td style={tdStyle}>{batch.processingStatus}</td>
                     <td style={{ ...tdStyle, textAlign: 'right' }}>{toNumber(batch.remainingQuantity)}</td>
-                    <td style={tdStyle}><input type="number" min="0" max={toNumber(batch.quantity)} step="0.01" value={physicalQuantities[batch.batchId] ?? ''} disabled={!selectedBatches[batch.batchId]} onChange={event => setPhysicalQuantities(previous => ({ ...previous, [batch.batchId]: event.target.value }))} style={{ ...inputStyle, width: 130 }} aria-label={`Số lượng thực tế lô ${batch.batchCode}`} /></td>
+                    <td style={tdStyle}><NumericInput min="0" max={toNumber(batch.quantity)} value={physicalQuantities[batch.batchId] ?? ''} disabled={!selectedBatches[batch.batchId]} onChange={event => setPhysicalQuantities(previous => ({ ...previous, [batch.batchId]: event.target.value }))} style={{ ...inputStyle, width: 130 }} aria-label={`Số lượng thực tế lô ${batch.batchCode}`} /></td>
                   </tr>
                 ))}
                 {!isLoadingBatches && batches.length === 0 && <tr><td colSpan={5} style={emptyCell}>Không có lô trong chi nhánh để kiểm kê.</td></tr>}

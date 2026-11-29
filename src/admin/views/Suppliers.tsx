@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { ingredient as ingredientApi, product as productApi, supplier as supplierApi, supplierItems } from '../lib/api'
 import type { IngredientRecord } from '../lib/api/ingredient'
@@ -68,10 +69,12 @@ function mapSupplierRecord(
 
 export default function Suppliers() {
   const showToast = useToast()
+  const nextDraftItemId = useRef(-1)
   const [suppliers, setSuppliers] = useState<SupplierEntity[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({})
   const [supplierItemRecords, setSupplierItemRecords] = useState<SupplierItemRecord[]>([])
   const [ingredientCatalog, setIngredientCatalog] = useState<IngredientRecord[]>([])
   const [productCatalog, setProductCatalog] = useState<ProductRecord[]>([])
@@ -93,7 +96,7 @@ export default function Suppliers() {
   const [newItem, setNewItem] = useState({
     itemType: 'INGREDIENT' as SupplyItemType,
     selectedItemId: '',
-    contractPrice: 50000,
+    contractPrice: '',
   })
 
   useEffect(() => {
@@ -136,6 +139,7 @@ export default function Suppliers() {
 
   const handleOpenCreate = () => {
     setIsCreating(true)
+    setFieldErrors({})
     setGeneralForm({
       supplierCode: `NCC-${Date.now().toString().slice(-4)}`,
       name: '',
@@ -159,6 +163,7 @@ export default function Suppliers() {
 
   const handleOpenDetail = (s: SupplierEntity) => {
     setIsCreating(false)
+    setFieldErrors({})
     setGeneralForm({
       supplierCode: s.supplierCode,
       name: s.name,
@@ -170,12 +175,28 @@ export default function Suppliers() {
     setSelectedSupplier(s)
   }
 
-  const handleSaveGeneral = async () => {
+  const handleSaveAll = async () => {
+    if (!selectedSupplier) return
     if (!generalForm.name.trim() || !generalForm.phone.trim()) {
+      setFieldErrors({
+        ...(!generalForm.name.trim() && { name: true }),
+        ...(!generalForm.phone.trim() && { phone: true }),
+      })
       showToast('Vui lòng điền tên đối tác và số điện thoại liên hệ!', 'error')
       return
     }
+    if (!/^0[235789][0-9]{8,9}$/.test(generalForm.phone.trim())) {
+      setFieldErrors(previous => ({ ...previous, phone: true }))
+      showToast('Số điện thoại phải gồm 10-11 số và bắt đầu bằng 0.', 'error')
+      return
+    }
+    if (generalForm.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(generalForm.email.trim())) {
+      setFieldErrors(previous => ({ ...previous, email: true }))
+      showToast('Email không đúng định dạng.', 'error')
+      return
+    }
 
+    setFieldErrors({})
     setSaving(true)
     setError('')
     try {
@@ -187,16 +208,27 @@ export default function Suppliers() {
         email: generalForm.email.trim(),
         address: generalForm.address.trim(),
       }
-      const record = isCreating
-        ? await supplierApi.create(payload)
-        : await supplierApi.update(selectedSupplier!.supplierId, payload)
-      const saved = mapSupplierRecord(record, supplierItemRecords, ingredientCatalog, productCatalog)
+      const result = await supplierApi.saveWithItems(
+        payload,
+        selectedSupplier.items.map(item => ({
+          itemType: item.itemType,
+          ingredientId: item.ingredientId,
+          productId: item.productId,
+          unitCost: item.contractPrice,
+        })),
+        isCreating ? undefined : selectedSupplier.supplierId,
+      )
+      const saved = mapSupplierRecord(result.supplier, result.items, ingredientCatalog, productCatalog)
       setSuppliers(previous => isCreating
         ? [saved, ...previous]
         : previous.map(item => item.supplierId === saved.supplierId ? saved : item))
+      setSupplierItemRecords(previous => [
+        ...previous.filter(item => item.supplierId !== saved.supplierId),
+        ...result.items,
+      ])
       setSelectedSupplier(saved)
       setIsCreating(false)
-      showToast(isCreating ? 'Đã thêm nhà cung cấp.' : 'Đã cập nhật nhà cung cấp.')
+      showToast(isCreating ? 'Đã lưu nhà cung cấp và danh mục hàng hóa.' : 'Đã lưu thông tin nhà cung cấp và danh mục hàng hóa.')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Không lưu được nhà cung cấp.')
     } finally {
@@ -217,11 +249,8 @@ export default function Suppliers() {
     }
   }
 
-  const handleAddItem = async () => {
-    if (!selectedSupplier || isCreating) {
-      showToast('Vui lòng lưu thông tin chung của nhà cung cấp trước khi gán mặt hàng!', 'error')
-      return
-    }
+  const handleAddItem = () => {
+    if (!selectedSupplier) return
     const selectedId = Number(newItem.selectedItemId)
     const ingredient = newItem.itemType === 'INGREDIENT'
       ? ingredientCatalog.find(item => item.ingredientId === selectedId)
@@ -230,85 +259,67 @@ export default function Suppliers() {
       ? productCatalog.find(item => item.productId === selectedId)
       : undefined
     if (!ingredient && !product) {
+      setFieldErrors(previous => ({ ...previous, selectedItem: true }))
       showToast('Vui lòng chọn một mặt hàng có trong danh mục.', 'error')
       return
     }
-
-    setError('')
-    try {
-      const itemToAdd = await supplierItems.create({
-        supplierId: selectedSupplier.supplierId,
-        itemType: newItem.itemType,
-        ingredientId: ingredient?.ingredientId ?? null,
-        productId: product?.productId ?? null,
-        unitCost: Number(newItem.contractPrice),
-      })
-      const updatedRecords = [...supplierItemRecords, itemToAdd]
-      setSupplierItemRecords(updatedRecords)
-      const updatedSupplier = mapSupplierRecord(
-        {
-          supplierId: selectedSupplier.supplierId,
-          supplierCode: selectedSupplier.supplierCode,
-          supplierName: selectedSupplier.name,
-          phoneNumber: selectedSupplier.phone || null,
-          contactPerson: selectedSupplier.contactPerson || null,
-          email: selectedSupplier.email || null,
-          bankAccountNumber: null,
-          bankName: null,
-          address: selectedSupplier.address || null,
-        },
-        updatedRecords,
-        ingredientCatalog,
-        productCatalog,
-      )
-      setSuppliers(prev => prev.map(item => item.supplierId === updatedSupplier.supplierId ? updatedSupplier : item))
-      setSelectedSupplier(updatedSupplier)
-      setNewItem({ itemType: 'INGREDIENT', selectedItemId: '', contractPrice: 50000 })
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể thêm mặt hàng vào nhà cung cấp.')
-    }
-  }
-
-  const handleRemoveItem = async (id: number) => {
-    if (!selectedSupplier) return
-    if (!window.confirm('Xóa mặt hàng này khỏi danh mục nhà cung cấp?')) return
-    try {
-      await supplierItems.delete(id)
-      const updatedRecords = supplierItemRecords.filter(item => item.supplierItemId !== id)
-      setSupplierItemRecords(updatedRecords)
-      const updatedSupplier = {
-        ...selectedSupplier,
-        items: selectedSupplier.items.filter(item => item.id !== id),
-      }
-      updatedSupplier.supplyCategories = Array.from(new Set(updatedSupplier.items.map(item => item.itemType)))
-      setSuppliers(prev => prev.map(item => item.supplierId === updatedSupplier.supplierId ? updatedSupplier : item))
-      setSelectedSupplier(updatedSupplier)
-      setError('')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể xóa mặt hàng khỏi nhà cung cấp.')
-    }
-  }
-
-  const handleUpdateItemPrice = async (itemId: number, value: string) => {
-    const unitCost = Number(value)
-    if (!Number.isFinite(unitCost) || unitCost < 0) {
-      setError('Giá nhập phải là số không âm.')
+    const contractPrice = Number(newItem.contractPrice)
+    if (!newItem.contractPrice.trim() || !Number.isFinite(contractPrice) || contractPrice < 0) {
+      setFieldErrors(previous => ({ ...previous, contractPrice: true }))
+      showToast('Vui lòng nhập giá nhập thỏa thuận hợp lệ.', 'error')
       return
     }
-    try {
-      const saved = await supplierItems.update(itemId, { unitCost })
-      const updatedRecords = supplierItemRecords.map(item => item.supplierItemId === itemId ? saved : item)
-      setSupplierItemRecords(updatedRecords)
-      const updateItems = (supplier: SupplierEntity) => ({
-        ...supplier,
-        items: supplier.items.map(item => item.id === itemId ? { ...item, contractPrice: unitCost } : item),
-      })
-      setSuppliers(previous => previous.map(item => item.supplierId === selectedSupplier?.supplierId ? updateItems(item) : item))
-      setSelectedSupplier(previous => previous ? updateItems(previous) : previous)
-      setError('')
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không thể cập nhật giá nhập.')
+    setFieldErrors(previous => ({ ...previous, selectedItem: false, contractPrice: false }))
+    const alreadyAdded = selectedSupplier.items.some(item =>
+      newItem.itemType === 'INGREDIENT'
+        ? item.ingredientId === ingredient?.ingredientId
+        : item.productId === product?.productId,
+    )
+    if (alreadyAdded) {
+      showToast('Mặt hàng này đã có trong danh mục nhà cung cấp.', 'error')
+      return
     }
+    const draftItem: SupplierProductConfig = {
+      id: nextDraftItemId.current--,
+      itemCode: ingredient?.ingredientCode ?? product!.productCode,
+      itemName: ingredient?.ingredientName ?? product!.productName,
+      itemType: newItem.itemType,
+      unit: ingredient?.unit ?? product!.unit,
+      contractPrice,
+      ingredientId: ingredient?.ingredientId ?? null,
+      productId: product?.productId ?? null,
+    }
+    setSelectedSupplier(previous => previous
+      ? { ...previous, items: [...previous.items, draftItem], supplyCategories: Array.from(new Set([...previous.supplyCategories, draftItem.itemType])) }
+      : previous)
+    setNewItem({ itemType: 'INGREDIENT', selectedItemId: '', contractPrice: '' })
+  }
+
+  const handleRemoveItem = (id: number) => {
+    if (!selectedSupplier) return
+    if (!window.confirm('Xóa mặt hàng này khỏi danh mục nhà cung cấp?')) return
+    const items = selectedSupplier.items.filter(item => item.id !== id)
+    setSelectedSupplier({
+      ...selectedSupplier,
+      items,
+      supplyCategories: Array.from(new Set(items.map(item => item.itemType))),
+    })
+  }
+
+  const handleUpdateItemPrice = (itemId: number, value: string) => {
+    const unitCost = Number(value)
+    if (!Number.isFinite(unitCost) || unitCost < 0) {
+      setFieldErrors(previous => ({ ...previous, [`itemPrice-${itemId}`]: true }))
+      showToast('Giá nhập phải là số không âm.', 'error')
+      return
+    }
+    setFieldErrors(previous => ({ ...previous, [`itemPrice-${itemId}`]: false }))
+    setSelectedSupplier(previous => previous
+      ? {
+          ...previous,
+          items: previous.items.map(item => item.id === itemId ? { ...item, contractPrice: unitCost } : item),
+        }
+      : previous)
   }
 
   return (
@@ -323,7 +334,7 @@ export default function Suppliers() {
             Quản lý Nhà Cung Cấp & Bảng Giá Nhập
           </h1>
           <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>
-            Hồ sơ pháp nhân, điều khoản công nợ và danh mục hàng hóa cung ứng toàn chuỗi
+            Hồ sơ nhà cung cấp và danh mục hàng hóa cung ứng toàn chuỗi
           </p>
         </div>
 
@@ -358,12 +369,6 @@ export default function Suppliers() {
           <div style={{ fontSize: 11, fontWeight: 600, color: '#6b7280', textTransform: 'uppercase' }}>Tổng đối tác cung ứng</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: '#111827', margin: '4px 0 2px' }}>{suppliers.length} đơn vị</div>
           <div style={{ fontSize: 12, color: '#059669' }}>Danh sách hồ sơ trong database</div>
-        </div>
-
-        <div style={{ background: '#fffaf5', border: '1px solid #fed7aa', borderRadius: 8, padding: '14px 18px' }}>
-          <div style={{ fontSize: 11, fontWeight: 600, color: '#c2410c', textTransform: 'uppercase' }}>Công nợ nhà cung cấp</div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: '#ea580c', margin: '4px 0 2px' }}>—</div>
-          <div style={{ fontSize: 12, color: '#9a3412' }}>Schema chưa lưu thông tin công nợ</div>
         </div>
 
         <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: '14px 18px' }}>
@@ -526,34 +531,28 @@ export default function Suppliers() {
               {/* PHẦN 1: THÔNG TIN PHÁP NHÂN & HỢP ĐỒNG */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>1. Thông tin pháp nhân & Điều khoản</span>
-                  <button
-                    disabled={saving}
-                    onClick={() => void handleSaveGeneral()}
-                    style={{
-                      background: '#00a884', color: '#fff', border: 'none', borderRadius: 6,
-                      padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      boxShadow: '0 1px 3px rgba(0,168,132,0.2)'
-                    }}
-                  >
-                    {saving ? 'Đang lưu...' : 'Lưu thông tin'}
-                  </button>
+                  <span style={{ fontSize: 13.5, fontWeight: 700, color: '#0f172a' }}>1. Thông tin nhà cung cấp</span>
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, background: '#f8fafc', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0' }}>
                   <div>
                     <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Tên công ty / Đơn vị *</label>
                     <input
+                      disabled={saving}
                       type="text"
                       value={generalForm.name}
-                      onChange={e => setGeneralForm({ ...generalForm, name: e.target.value })}
-                      style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                      onChange={e => {
+                        setGeneralForm({ ...generalForm, name: e.target.value })
+                        setFieldErrors(previous => ({ ...previous, name: false }))
+                      }}
+                      style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: `1px solid ${fieldErrors.name ? '#f87171' : '#cbd5e1'}`, borderRadius: 4, background: fieldErrors.name ? '#fffafa' : '#fff' }}
                     />
                   </div>
 
                   <div>
                     <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Đại diện liên hệ</label>
                     <input
+                      disabled={saving}
                       type="text"
                       value={generalForm.contactPerson}
                       onChange={e => setGeneralForm({ ...generalForm, contactPerson: e.target.value })}
@@ -564,16 +563,42 @@ export default function Suppliers() {
                   <div>
                     <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Số điện thoại *</label>
                     <input
-                      type="text"
+                      disabled={saving}
+                      type="tel"
+                      inputMode="numeric"
+                      pattern="0[235789][0-9]{8,9}"
+                      maxLength={11}
+                      required
                       value={generalForm.phone}
-                      onChange={e => setGeneralForm({ ...generalForm, phone: e.target.value })}
-                      style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                      onChange={e => {
+                        setGeneralForm({ ...generalForm, phone: e.target.value.replace(/\D/g, '').slice(0, 11) })
+                        setFieldErrors(previous => ({ ...previous, phone: false }))
+                      }}
+                      style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: `1px solid ${fieldErrors.phone ? '#f87171' : '#cbd5e1'}`, borderRadius: 4, background: fieldErrors.phone ? '#fffafa' : '#fff' }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Email</label>
+                    <input
+                      disabled={saving}
+                      type="email"
+                      inputMode="email"
+                      maxLength={100}
+                      value={generalForm.email}
+                      onChange={e => {
+                        setGeneralForm({ ...generalForm, email: e.target.value })
+                        setFieldErrors(previous => ({ ...previous, email: false }))
+                      }}
+                      placeholder="lienhe@congty.vn"
+                      style={{ width: '100%', padding: '6px 8px', fontSize: 12.5, border: `1px solid ${fieldErrors.email ? '#f87171' : '#cbd5e1'}`, borderRadius: 4, background: fieldErrors.email ? '#fffafa' : '#fff' }}
                     />
                   </div>
 
                   <div>
                     <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Địa chỉ kho / Văn phòng</label>
                     <input
+                      disabled={saving}
                       type="text"
                       value={generalForm.address}
                       onChange={e => setGeneralForm({ ...generalForm, address: e.target.value })}
@@ -592,7 +617,7 @@ export default function Suppliers() {
                 {/* Form thêm nhanh mặt hàng - Chia 2 hàng chuẩn UX, không tràn chữ */}
                 <div style={{ background: '#f8fafc', padding: 14, borderRadius: 8, border: '1px solid #e2e8f0', marginBottom: 16 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: 10 }}>
-                    + Thêm mặt hàng cung ứng vào hợp đồng
+                    + Thêm mặt hàng vào danh sách (chưa lưu)
                   </div>
 
                   {/* Hàng 1: Chọn mặt hàng có trong danh mục */}
@@ -600,6 +625,7 @@ export default function Suppliers() {
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Phân loại *</label>
                       <select
+                        disabled={saving}
                         value={newItem.itemType}
                         onChange={e => setNewItem({ ...newItem, itemType: e.target.value as SupplyItemType, selectedItemId: '' })}
                         style={{ width: '100%', padding: '7px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff' }}
@@ -612,9 +638,13 @@ export default function Suppliers() {
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Mặt hàng *</label>
                       <select
+                        disabled={saving}
                         value={newItem.selectedItemId}
-                        onChange={e => setNewItem({ ...newItem, selectedItemId: e.target.value })}
-                        style={{ width: '100%', padding: '7px 8px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 6, background: '#fff' }}
+                        onChange={e => {
+                          setNewItem({ ...newItem, selectedItemId: e.target.value })
+                          setFieldErrors(previous => ({ ...previous, selectedItem: false }))
+                        }}
+                        style={{ width: '100%', padding: '7px 8px', fontSize: 12.5, border: `1px solid ${fieldErrors.selectedItem ? '#f87171' : '#cbd5e1'}`, borderRadius: 6, background: fieldErrors.selectedItem ? '#fffafa' : '#fff' }}
                       >
                         <option value="">Chọn mặt hàng</option>
                         {newItem.itemType === 'INGREDIENT'
@@ -628,18 +658,23 @@ export default function Suppliers() {
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 160px', gap: 10, alignItems: 'flex-end' }}>
                     <div>
                       <label style={{ fontSize: 11, fontWeight: 600, color: '#64748b', display: 'block', marginBottom: 3 }}>Giá nhập thỏa thuận (₫) *</label>
-                      <input
-                        type="number"
-                        step="1000"
-                        placeholder="50000"
+                      <NumericInput
+                        disabled={saving}
+                        min="0"
+                        required
+                        placeholder="Nhập giá"
                         value={newItem.contractPrice}
-                        onChange={e => setNewItem({ ...newItem, contractPrice: Number(e.target.value) })}
-                        style={{ width: '100%', padding: '7px 10px', fontSize: 12.5, border: '1px solid #cbd5e1', borderRadius: 6, fontWeight: 700, color: '#00a884' }}
+                        onChange={e => {
+                          setNewItem({ ...newItem, contractPrice: e.target.value })
+                          setFieldErrors(previous => ({ ...previous, contractPrice: false }))
+                        }}
+                        style={{ width: '100%', padding: '7px 10px', fontSize: 12.5, border: `1px solid ${fieldErrors.contractPrice ? '#f87171' : '#cbd5e1'}`, borderRadius: 6, fontWeight: 700, color: '#00a884', background: fieldErrors.contractPrice ? '#fffafa' : '#fff' }}
                       />
                     </div>
 
                     {/* Nút thêm mặt hàng: Rộng rãi, hiển thị trọn vẹn chữ và không bị tràn */}
                     <button
+                      disabled={saving}
                       onClick={handleAddItem}
                       style={{
                         background: 'linear-gradient(135deg, #00a884 0%, #059669 100%)',
@@ -649,7 +684,7 @@ export default function Suppliers() {
                         padding: '8px 12px',
                         fontSize: 13,
                         fontWeight: 600,
-                        cursor: 'pointer',
+                        cursor: saving ? 'not-allowed' : 'pointer',
                         height: 35,
                         display: 'flex',
                         alignItems: 'center',
@@ -662,7 +697,7 @@ export default function Suppliers() {
                       onMouseEnter={e => e.currentTarget.style.opacity = '0.9'}
                       onMouseLeave={e => e.currentTarget.style.opacity = '1'}
                     >
-                      <span>+</span> Thêm mặt hàng
+                      <span>+</span> Thêm vào danh sách
                     </button>
                   </div>
                 </div>
@@ -699,21 +734,18 @@ export default function Suppliers() {
                           </td>
 
                           <td style={{ padding: '8px 10px', textAlign: 'right', fontWeight: 700, color: '#00a884', fontFamily: 'monospace' }}>
-                            <input
-                              type="number"
+                            <NumericInput
                               min="0"
-                              defaultValue={item.contractPrice}
-                              onBlur={event => {
-                                if (Number(event.currentTarget.value) !== item.contractPrice) {
-                                  void handleUpdateItemPrice(item.id, event.currentTarget.value)
-                                }
-                              }}
-                              style={{ width: 100, padding: '4px', textAlign: 'right', border: '1px solid #d1d5db', borderRadius: 4 }}
+                              value={item.contractPrice}
+                              disabled={saving}
+                              onChange={event => handleUpdateItemPrice(item.id, event.currentTarget.value)}
+                              style={{ width: 100, padding: '4px', textAlign: 'right', border: `1px solid ${fieldErrors[`itemPrice-${item.id}`] ? '#f87171' : '#d1d5db'}`, borderRadius: 4, background: fieldErrors[`itemPrice-${item.id}`] ? '#fffafa' : '#fff' }}
                             /> <span style={{ fontSize: 11, color: '#64748b', fontWeight: 400 }}>/ {item.unit}</span>
                           </td>
 
                           <td style={{ padding: '8px 10px', textAlign: 'center' }}>
                             <button
+                              disabled={saving}
                               onClick={() => handleRemoveItem(item.id)}
                               style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: 14, cursor: 'pointer' }}
                               title="Xóa khỏi danh mục"
@@ -741,10 +773,18 @@ export default function Suppliers() {
                 </button>
               )}
               <button
+                disabled={saving}
                 onClick={() => setSelectedSupplier(null)}
-                style={{ border: '1px solid #d1d5db', background: '#fff', padding: '6px 18px', borderRadius: 6, fontSize: 12.5, cursor: 'pointer' }}
+                style={{ border: '1px solid #d1d5db', background: '#fff', padding: '6px 18px', borderRadius: 6, fontSize: 12.5, cursor: saving ? 'not-allowed' : 'pointer' }}
               >
-                Đóng
+                Hủy
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => void handleSaveAll()}
+                style={{ border: 0, background: '#00a884', color: '#fff', padding: '6px 18px', borderRadius: 6, fontSize: 12.5, fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}
+              >
+                {saving ? 'Đang lưu...' : 'Lưu tất cả'}
               </button>
             </div>
           </div>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import NumericInput from '../components/NumericInput'
 import { ApiError, employee, shift } from '../lib/api';
 
 interface Props {
@@ -134,8 +135,7 @@ export default function LoginView({ onSuccess }: Props) {
                   ))}
                 </select>
                 <label style={{ display: 'block', color: '#CBD5E1', fontSize: 13, marginBottom: 6 }}>Tiền đầu ca</label>
-                <input
-                  type="number"
+                <NumericInput
                   min="0"
                   value={openingCash}
                   onChange={event => setOpeningCash(event.target.value)}

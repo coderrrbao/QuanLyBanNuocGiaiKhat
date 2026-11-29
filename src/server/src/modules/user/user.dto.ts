@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -85,4 +86,15 @@ export class UpdateUserDto {
   @ValidateIf((_object, value) => value !== undefined)
   @IsBoolean()
   isActive?: boolean;
+}
+
+export class UpdateAuditLogStatusDto {
+  @IsIn(['VERIFIED', 'SUSPICIOUS', 'LOCKED'])
+  status!: 'VERIFIED' | 'SUSPICIOUS' | 'LOCKED';
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  employeeId?: number;
 }

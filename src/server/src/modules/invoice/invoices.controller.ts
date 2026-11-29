@@ -1,10 +1,8 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
-  NotFoundException,
   Param,
   ParseIntPipe,
   Post,
@@ -15,15 +13,16 @@ import {
 import type { Request } from 'express';
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { getPosIdentity } from '../../common/pos-identity.js';
+import { CancelInvoiceDto, InvoiceMutationDto } from './invoice.dto.js';
 import {
   getAdminIdentity,
   type AuthenticatedRequest,
 } from '../inventory/inventory-auth.js';
-import { InvoiceService } from './invoice.service.js';
+import { Invoice } from './invoice.js';
 
 @Controller('invoice')
 export class InvoicesController {
-  constructor(private readonly invoiceService: InvoiceService) {}
+  constructor(private readonly invoice: Invoice) {}
 
   @Get()
   @Authorize('ADMIN', 'MANAGER')
@@ -32,7 +31,7 @@ export class InvoicesController {
     @Req() request: AuthenticatedRequest,
   ) {
     const identity = getAdminIdentity(request);
-    return this.invoiceService.findAll(
+    return this.invoice.findAll(
       identity.roleCode === 'MANAGER' ? (identity.branchId ?? undefined) : branchId,
     );
   }
@@ -43,28 +42,20 @@ export class InvoicesController {
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ) {
-    const isDate = (value: string | undefined) =>
-      value === undefined || /^\d{4}-\d{2}-\d{2}$/.test(value);
-    if (!isDate(fromDate) || !isDate(toDate)) {
-      throw new BadRequestException('fromDate and toDate must use YYYY-MM-DD format.');
-    }
-    if (fromDate && toDate && fromDate > toDate) {
-      throw new BadRequestException('fromDate must be on or before toDate.');
-    }
-    return this.invoiceService.findTopProducts({ fromDate, toDate });
+    return this.invoice.findTopProducts({ fromDate, toDate });
   }
 
   @Get('id/:id')
   @Authorize('ADMIN')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.invoiceService.getById(id);
+    return this.invoice.getById(id);
   }
 
   @Get('shift/:shiftId')
   @Authorize('ADMIN', 'STAFF')
   findForShift(@Param('shiftId', ParseIntPipe) shiftId: number, @Req() request: Request) {
     const identity = getPosIdentity(request);
-    return this.invoiceService.findForShift(
+    return this.invoice.findForShift(
       shiftId,
       identity.roleCode === 'ADMIN'
         ? undefined
@@ -81,69 +72,50 @@ export class InvoicesController {
       : undefined;
     if (requestRole === 'ADMIN' || requestRole === 'MANAGER') {
       const adminIdentity = getAdminIdentity(request as AuthenticatedRequest);
-      const invoice = await this.invoiceService.findOne(invoiceCode);
-      if (
-        adminIdentity.roleCode === 'MANAGER'
-        && adminIdentity.branchId !== null
-        && invoice.branchId !== adminIdentity.branchId
-      ) {
-        throw new NotFoundException('Invoice not found.');
+      if (adminIdentity.roleCode === 'MANAGER') {
+        return this.invoice.findOneForManager(invoiceCode, adminIdentity.branchId);
       }
-      return invoice;
+      return this.invoice.getByCode(invoiceCode);
     }
     const identity = getPosIdentity(request);
-    const invoice = await this.invoiceService.findOne(invoiceCode);
-    if (
-      identity.roleCode !== 'ADMIN'
-      && (invoice.branchId !== identity.branchId || invoice.employeeId !== identity.employeeId)
-    ) {
-      throw new NotFoundException('Invoice not found.');
-    }
-    return invoice;
+    return this.invoice.findOneForEmployee(
+      invoiceCode,
+      identity.branchId,
+      identity.employeeId,
+    );
   }
 
   @Post()
   @Authorize('ADMIN')
-  create(@Body() body: Record<string, unknown>) {
-    return this.invoiceService.create(body);
+  create(@Body() body: InvoiceMutationDto) {
+    return this.invoice.create(body);
   }
 
   @Put(':invoiceCode')
   @Authorize('ADMIN', 'MANAGER')
   update(
     @Param('invoiceCode') invoiceCode: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: InvoiceMutationDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    if (String(body.processingStatus ?? '').toLowerCase() === 'cancelled') {
-      throw new BadRequestException('Hãy hủy hóa đơn qua chức năng Hủy đơn để hoàn kho tự động.');
-    }
     const identity = getAdminIdentity(request);
     if (identity.roleCode === 'MANAGER' && identity.branchId !== null) {
-      return this.invoiceService.findOne(invoiceCode).then((invoice) => {
-        if (invoice.branchId !== identity.branchId) {
-          throw new NotFoundException('Invoice not found.');
-        }
-        return this.invoiceService.update(invoiceCode, body);
-      });
+      return this.invoice.updateForManager(invoiceCode, body, identity.branchId);
     }
-    return this.invoiceService.update(invoiceCode, body);
+    return this.invoice.update(invoiceCode, body);
   }
 
   @Post(':invoiceCode/cancel')
   @Authorize('ADMIN')
   cancel(
     @Param('invoiceCode') invoiceCode: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: CancelInvoiceDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    if (typeof body.reason !== 'string' || !body.reason.trim()) {
-      throw new BadRequestException('Vui lòng cung cấp lý do hủy hóa đơn.');
-    }
     const identity = getAdminIdentity(request);
-    return this.invoiceService.cancel(
+    return this.invoice.cancel(
       invoiceCode,
-      body.reason.trim(),
+      body.reason,
       identity.employeeId,
       identity.employeeName,
     );
@@ -152,6 +124,6 @@ export class InvoicesController {
   @Delete(':invoiceCode')
   @Authorize('ADMIN')
   delete(@Param('invoiceCode') invoiceCode: string) {
-    return this.invoiceService.delete(invoiceCode);
+    return this.invoice.delete(invoiceCode);
   }
 }

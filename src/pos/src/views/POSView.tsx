@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import NumericInput from '../components/NumericInput'
 import { customer, employee, invoice, promotion } from '../lib/api';
 import type { PosVoucher } from '../lib/api/promotion';
 import { usePosCatalog } from '../hooks/usePosCatalog';
@@ -920,7 +921,7 @@ export default function POSView({ onNavigate, onLock, onEndShift }: Props) {
             </div>
               <div>
                 <label className="text-xs font-bold uppercase tracking-widest" style={{ color: '#94A3B8' }}>Khách đưa</label>
-                <input type="number" placeholder="0"
+                <NumericInput placeholder="0"
                   value={cashInput}
                   onChange={e => setCashInput(e.target.value)}
                   className="w-full mt-1 px-4 py-3 rounded-xl text-left font-mono-data font-bold text-lg outline-none"

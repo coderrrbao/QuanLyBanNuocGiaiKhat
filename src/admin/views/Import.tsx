@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { branch as branchApi, ingredient as ingredientApi, inventoryTickets, product as productApi, supplier as supplierApi, supplierItems as supplierItemsApi } from '../lib/api'
 import type { Store } from '../data/mockData'
@@ -388,8 +389,8 @@ export default function Import() {
                           : availableProducts.map(item => <option key={item.productId} value={item.productId}>{item.productCode} · {item.productName}</option>)}
                       </select>
                     </td>
-                    <td style={tdStyle}><input type="number" min="1" step="1" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
-                    <td style={tdStyle}><input type="number" min="0" step="1" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
+                    <td style={tdStyle}><NumericInput min="1" value={row.quantity} onChange={event => setRow(index, { quantity: event.target.value })} style={{ ...compactInput, width: 100 }} /></td>
+                    <td style={tdStyle}><NumericInput min="0" value={row.unitCost} onChange={event => setRow(index, { unitCost: event.target.value })} style={{ ...compactInput, width: 120 }} /></td>
                     <td style={tdStyle}><input type="date" aria-label={`Ngày nhập dòng ${index + 1}`} value={row.importDate} onChange={event => {
                       const importDate = event.target.value
                       setRow(index, { importDate })

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import NumericInput from '../components/NumericInput'
 import { shifts, stores } from '../data/mockData'
 
 function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
@@ -360,8 +361,7 @@ export default function Shifts({ storeId, storeName }: Props) {
                     <label style={{ fontSize: 13, fontWeight: 600, color: '#374151', display: 'block', marginBottom: 8 }}>
                       💵 Nhập số tiền mặt thực tế trong hộc sau khi đếm
                     </label>
-                    <input
-                      type="number"
+                    <NumericInput
                       value={actualCashInput}
                       onChange={e => setActualCashInput(e.target.value)}
                       placeholder="VD: 2290000"

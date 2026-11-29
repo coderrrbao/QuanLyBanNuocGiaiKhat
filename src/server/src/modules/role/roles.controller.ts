@@ -2,43 +2,43 @@ import { Body, Controller, Delete, Get, Param, ParseIntPipe, Post, Put } from '@
 import { Authorize } from '../../common/decorators/authorize.decorator.js';
 import { CodeParamsDto } from '../../common/dto/code-params.dto.js';
 import { CreateRoleDto, UpdateRoleDto } from './role.dto.js';
-import { RoleService } from './role.service.js';
+import { Role } from './role.js';
 
 @Controller('role')
 @Authorize('ADMIN')
 export class RolesController {
-  constructor(private readonly roleService: RoleService) {}
+  constructor(private readonly role: Role) {}
 
   @Get()
   findAll() {
-    return this.roleService.findAll();
+    return this.role.findAll();
   }
 
   @Get('id/:id')
   getById(@Param('id', ParseIntPipe) id: number) {
-    return this.roleService.getById(id);
+    return this.role.getById(id);
   }
 
   @Get(':code')
   findByCode(@Param() params: CodeParamsDto) {
-    return this.roleService.findOne(params.code);
+    return this.role.getByCode(params.code);
   }
 
   @Post()
   @Authorize('ADMIN')
   create(@Body() body: CreateRoleDto) {
-    return this.roleService.create(body);
+    return this.role.create(body);
   }
 
   @Put(':code')
   @Authorize('ADMIN')
   update(@Param() params: CodeParamsDto, @Body() body: UpdateRoleDto) {
-    return this.roleService.update(params.code, body);
+    return this.role.update(params.code, body);
   }
 
   @Delete(':code')
   @Authorize('ADMIN')
   delete(@Param() params: CodeParamsDto) {
-    return this.roleService.delete(params.code);
+    return this.role.delete(params.code);
   }
 }
