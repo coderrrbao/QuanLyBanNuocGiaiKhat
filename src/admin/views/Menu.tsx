@@ -215,11 +215,16 @@ function mapTopping(record: ToppingRecord, sources: ToppingSource[], supplement?
 interface Props {
   storeId?: number
   storeName?: string
+  initialTab?: 'products' | 'toppings' | 'store-prices'
 }
 
-export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: Props) {
+export default function Menu({
+  storeId = 2,
+  storeName = 'Cơ sở 1 – Q.1',
+  initialTab = 'products',
+}: Props) {
   const showToast = useToast()
-  const [activeTab, setActiveTab] = useState<'products' | 'toppings' | 'store-prices'>('products')
+  const [activeTab, setActiveTab] = useState<'products' | 'toppings' | 'store-prices'>(initialTab)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
 

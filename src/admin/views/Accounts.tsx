@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { employee as employeeApi, role as roleApi, user as userApi } from '../lib/api'
+import { branch as branchApi, employee as employeeApi, role as roleApi, user as userApi } from '../lib/api'
+import type { Store } from '../data/mockData'
 import type { EmployeeRecord } from '../lib/api/employee'
 import type { RoleRecord } from '../lib/api/role'
 import type { UserRecord } from '../lib/api/user'
@@ -9,6 +10,7 @@ type AccountForm = {
   pinCode: string
   displayName: string
   roleId: string
+  branchId: string
   employeeId: string
   isActive: boolean
 }
@@ -18,6 +20,7 @@ const emptyForm: AccountForm = {
   pinCode: '',
   displayName: '',
   roleId: '',
+  branchId: '',
   employeeId: '',
   isActive: true,
 }
@@ -47,6 +50,7 @@ export default function Accounts() {
   const [accounts, setAccounts] = useState<UserRecord[]>([])
   const [roles, setRoles] = useState<RoleRecord[]>([])
   const [employees, setEmployees] = useState<EmployeeRecord[]>([])
+  const [branches, setBranches] = useState<Store[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -62,12 +66,14 @@ export default function Accounts() {
       userApi.findAll(),
       roleApi.findAll(),
       employeeApi.findAll(),
+      branchApi.findAll({ limit: 1000 }),
     ])
-      .then(([accountRows, roleRows, employeeRows]) => {
+      .then(([accountRows, roleRows, employeeRows, branchResult]) => {
         if (!active) return
         setAccounts(accountRows)
         setRoles(roleRows)
         setEmployees(employeeRows)
+        setBranches(branchResult.data)
         setError('')
       })
       .catch(reason => {
@@ -101,6 +107,7 @@ export default function Accounts() {
       pinCode: '',
       displayName: account.displayName ?? '',
       roleId: String(account.roleId),
+      branchId: account.branchId === null ? '' : String(account.branchId),
       employeeId: account.employeeId === null ? '' : String(account.employeeId),
       isActive: account.isActive,
     })
@@ -135,6 +142,15 @@ export default function Accounts() {
 
     const employeeId = form.employeeId ? Number(form.employeeId) : null
     const selectedEmployee = employees.find(employee => employee.employeeId === employeeId)
+    const selectedRole = roles.find(role => role.roleId === Number(form.roleId))
+    if (form.branchId && (!selectedEmployee || selectedEmployee.branchId !== Number(form.branchId))) {
+      setError('Vui lòng chọn nhân viên thuộc chi nhánh đã chọn.')
+      return
+    }
+    if (selectedRole?.roleCode.toUpperCase() === 'MANAGER' && !selectedEmployee) {
+      setError('Tài khoản quản lý phải được gắn với nhân viên và chi nhánh.')
+      return
+    }
     const displayName = form.displayName.trim() || selectedEmployee?.fullName || 'Admin'
     setSaving(true)
     setError('')
@@ -187,6 +203,11 @@ export default function Accounts() {
   const linkedEmployeeIds = new Set(accounts
     .filter(account => account.userId !== editing?.userId && account.employeeId !== null)
     .map(account => account.employeeId))
+  const availableEmployees = employees.filter(employee => (
+    !linkedEmployeeIds.has(employee.employeeId)
+    && (!form.branchId || employee.branchId === Number(form.branchId))
+  ))
+  const selectedRole = roles.find(role => role.roleId === Number(form.roleId))
 
   return (
     <div style={{ padding: '24px 32px', color: '#1f2937' }}>
@@ -293,12 +314,36 @@ export default function Accounts() {
                 </select>
               </label>
               <label style={{ gridColumn: '1 / -1' }}>
-                <span style={labelStyle}>Nhân viên liên kết (không bắt buộc)</span>
-                <select value={form.employeeId} onChange={event => setForm({ ...form, employeeId: event.target.value })} style={inputStyle}>
-                  <option value="">Không gắn nhân viên (Admin)</option>
-                  {employees.filter(employee => !linkedEmployeeIds.has(employee.employeeId)).map(employee => (
-                    <option key={employee.employeeId} value={employee.employeeId}>{employee.employeeCode} — {employee.fullName}</option>
+                <span style={labelStyle}>Chi nhánh BrewLite</span>
+                <select
+                  value={form.branchId}
+                  onChange={event => setForm({ ...form, branchId: event.target.value, employeeId: '' })}
+                  style={inputStyle}
+                >
+                  <option value="">Tất cả chi nhánh / chưa chọn</option>
+                  {branches.map(branch => (
+                    <option key={branch.id} value={branch.id}>
+                      {branch.name} ({branch.code})
+                    </option>
                   ))}
+                </select>
+              </label>
+              <label style={{ gridColumn: '1 / -1' }}>
+                <span style={labelStyle}>Nhân viên liên kết (không bắt buộc)</span>
+                <select
+                  value={form.employeeId}
+                  onChange={event => setForm({ ...form, employeeId: event.target.value })}
+                  style={inputStyle}
+                >
+                  <option value="">Không gắn nhân viên (Admin)</option>
+                  {availableEmployees.map(employee => (
+                    <option key={employee.employeeId} value={employee.employeeId}>
+                      {employee.employeeCode} — {employee.fullName}
+                    </option>
+                  ))}
+                  {availableEmployees.length === 0 && form.branchId && (
+                    <option value="" disabled>Chi nhánh này chưa có nhân viên khả dụng</option>
+                  )}
                 </select>
               </label>
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, gridColumn: '1 / -1' }}>
