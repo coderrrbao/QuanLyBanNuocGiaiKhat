@@ -302,6 +302,7 @@ export class User {
   }
 
   async create(input: CreateUserDto) {
+    await this.validateManagerAccount(input.roleId, input.employeeId ?? null);
     const passwordHash = await hash(input.pinCode, 12);
     try {
       const result = await this.database.query(
@@ -363,6 +364,20 @@ export class User {
     }
 
     try {
+      const currentResult = await this.database.query<{
+        roleId: number;
+        employeeId: number | null;
+      }>(
+        `SELECT role_id AS "roleId", employee_id AS "employeeId"
+           FROM "user"
+          WHERE user_id = $1 AND deleted_at IS NULL`,
+        [id],
+      );
+      const current = requireRow(currentResult.rows, 'User account');
+      await this.validateManagerAccount(
+        input.roleId ?? current.roleId,
+        input.employeeId !== undefined ? input.employeeId : current.employeeId,
+      );
       const result = await this.database.query(
         `UPDATE "user"
             SET ${fields.join(', ')}
@@ -388,6 +403,50 @@ export class User {
       [id],
     );
     return requireRow(result.rows, 'User account');
+  }
+
+  private async validateManagerAccount(
+    roleId: number,
+    employeeId: number | null | undefined,
+  ) {
+    const result = await this.database.query<{
+      accountRoleCode: string;
+      employeeRoleCode: string | null;
+      branchId: number | null;
+      branchActive: boolean | null;
+    }>(
+      `SELECT UPPER(account_role.role_code) AS "accountRoleCode",
+              UPPER(employee_role.role_code) AS "employeeRoleCode",
+              employee.branch_id AS "branchId",
+              branch.is_active AS "branchActive"
+         FROM role account_role
+         LEFT JOIN employee
+           ON employee.employee_id = $2
+          AND employee.deleted_at IS NULL
+         LEFT JOIN role employee_role
+           ON employee_role.role_id = employee.role_id
+          AND employee_role.deleted_at IS NULL
+         LEFT JOIN branch
+           ON branch.branch_id = employee.branch_id
+          AND branch.deleted_at IS NULL
+        WHERE account_role.role_id = $1
+          AND account_role.deleted_at IS NULL`,
+      [roleId, employeeId ?? null],
+    );
+    const assignment = result.rows[0];
+    if (!assignment) {
+      throw new BadRequestException('Vai trò tài khoản không hợp lệ.');
+    }
+    if (assignment.accountRoleCode !== 'MANAGER') return;
+    if (employeeId === null || employeeId === undefined) {
+      throw new BadRequestException('Tài khoản quản lý phải được gắn với hồ sơ quản lý cửa hàng.');
+    }
+    if (assignment.employeeRoleCode !== 'MANAGER') {
+      throw new BadRequestException('Chỉ có thể cấp tài khoản quản lý cho hồ sơ quản lý cửa hàng.');
+    }
+    if (assignment.branchId === null || assignment.branchActive !== true) {
+      throw new BadRequestException('Hồ sơ quản lý phải được gán vào một chi nhánh đang hoạt động.');
+    }
   }
 
   private throwIfUniqueViolation(error: unknown): void {

@@ -124,6 +124,18 @@ export default function Accounts() {
       setError('Vui lòng chọn vai trò.')
       return
     }
+    const selectedRole = roles.find(role => role.roleId === Number(form.roleId))
+    const isManagerRole = selectedRole?.roleCode.toUpperCase() === 'MANAGER'
+    const linkedEmployee = employees.find(employee => employee.employeeId === Number(form.employeeId))
+    if (
+      isManagerRole
+      && (!linkedEmployee
+        || linkedEmployee.roleId !== selectedRole.roleId
+        || linkedEmployee.branchId === null)
+    ) {
+      setError('Tài khoản quản lý phải gắn với hồ sơ quản lý đã được phân công chi nhánh.')
+      return
+    }
     if (isCreating && !/^\d{4,8}$/.test(form.pinCode)) {
       setError('Mã PIN phải gồm 4 đến 8 chữ số.')
       return
@@ -187,13 +199,22 @@ export default function Accounts() {
   const linkedEmployeeIds = new Set(accounts
     .filter(account => account.userId !== editing?.userId && account.employeeId !== null)
     .map(account => account.employeeId))
+  const selectedRole = roles.find(role => role.roleId === Number(form.roleId))
+  const isManagerRole = selectedRole?.roleCode.toUpperCase() === 'MANAGER'
+  const availableEmployees = employees.filter(employee =>
+    !linkedEmployeeIds.has(employee.employeeId)
+    && (!isManagerRole || (
+      employee.roleId === selectedRole?.roleId
+      && employee.branchId !== null
+    )),
+  )
 
   return (
     <div style={{ padding: '24px 32px', color: '#1f2937' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 20, gap: 12, flexWrap: 'wrap' }}>
         <div>
           <h1 style={{ fontSize: 20, fontWeight: 800, margin: 0, color: '#111827' }}>Quản lý tài khoản</h1>
-          <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>Tài khoản, vai trò và liên kết nhân viên được lưu trong cơ sở dữ liệu.</p>
+          <p style={{ fontSize: 13, color: '#6b7280', margin: '4px 0 0' }}>Cấp và chỉnh sửa tài khoản quản trị, tài khoản quản lý cửa hàng cùng phạm vi chi nhánh.</p>
         </div>
         <button onClick={openCreate} style={{ height: 40, border: 'none', borderRadius: 8, padding: '0 16px', background: '#0ea5a0', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>
           + Thêm tài khoản
@@ -287,20 +308,40 @@ export default function Accounts() {
               </label>
               <label>
                 <span style={labelStyle}>Vai trò *</span>
-                <select value={form.roleId} onChange={event => setForm({ ...form, roleId: event.target.value })} style={inputStyle}>
+                <select value={form.roleId} onChange={event => {
+                  const roleId = event.target.value
+                  const nextRole = roles.find(role => role.roleId === Number(roleId))
+                  const nextIsManager = nextRole?.roleCode.toUpperCase() === 'MANAGER'
+                  const currentEmployee = employees.find(employee => employee.employeeId === Number(form.employeeId))
+                  setForm({
+                    ...form,
+                    roleId,
+                    employeeId: nextIsManager && currentEmployee?.roleId !== nextRole?.roleId
+                      ? ''
+                      : form.employeeId,
+                  })
+                }} style={inputStyle}>
                   <option value="">Chọn vai trò</option>
                   {roles.map(role => <option key={role.roleId} value={role.roleId}>{role.roleName} ({role.roleCode})</option>)}
                 </select>
               </label>
               <label style={{ gridColumn: '1 / -1' }}>
-                <span style={labelStyle}>Nhân viên liên kết (không bắt buộc)</span>
+                <span style={labelStyle}>{isManagerRole ? 'Hồ sơ quản lý cửa hàng *' : 'Nhân viên liên kết (không bắt buộc)'}</span>
                 <select value={form.employeeId} onChange={event => setForm({ ...form, employeeId: event.target.value })} style={inputStyle}>
-                  <option value="">Không gắn nhân viên (Admin)</option>
-                  {employees.filter(employee => !linkedEmployeeIds.has(employee.employeeId)).map(employee => (
-                    <option key={employee.employeeId} value={employee.employeeId}>{employee.employeeCode} — {employee.fullName}</option>
+                  <option value="">{isManagerRole ? 'Chọn hồ sơ quản lý cửa hàng' : 'Không gắn nhân viên (quản trị viên)'}</option>
+                  {availableEmployees.map(employee => (
+                    <option key={employee.employeeId} value={employee.employeeId}>
+                      {employee.employeeCode} — {employee.fullName}
+                      {isManagerRole && employee.branchId !== null ? ` · Chi nhánh #${employee.branchId}` : ''}
+                    </option>
                   ))}
                 </select>
               </label>
+              {isManagerRole && (
+                <p style={{ margin: 0, color: '#64748b', fontSize: 12, gridColumn: '1 / -1' }}>
+                  Tài khoản được giới hạn vào chi nhánh gắn với hồ sơ quản lý. Mã PIN được dùng để đăng nhập cổng quản trị.
+                </p>
+              )}
               <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, gridColumn: '1 / -1' }}>
                 <input type="checkbox" checked={form.isActive} onChange={event => setForm({ ...form, isActive: event.target.checked })} />
                 Tài khoản được phép đăng nhập
