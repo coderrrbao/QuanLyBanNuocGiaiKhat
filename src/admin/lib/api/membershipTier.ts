@@ -25,13 +25,14 @@ export type UpdateMembershipTierInput = {
 
 export const membershipTier = {
   findAll() {
-    return apiRequest<MembershipTier[]>('membership-tiers')
+    return apiRequest<MembershipTier[]>('membership-tiers', { notifyError: false })
   },
 
   create(input: CreateMembershipTierInput) {
     return apiRequest<MembershipTier>('membership-tiers', {
       method: 'POST',
       body: JSON.stringify(input),
+      notifyError: false,
     })
   },
 
@@ -39,13 +40,14 @@ export const membershipTier = {
     return apiRequest<MembershipTier>(`membership-tiers/${encodeURIComponent(code)}`, {
       method: 'PUT',
       body: JSON.stringify(input),
+      notifyError: false,
     })
   },
 
   delete(code: string) {
     return apiRequest<{ tierId: number; tierCode: string; tierName: string; deletedAt: string }>(
       `membership-tiers/${encodeURIComponent(code)}`,
-      { method: 'DELETE' },
+      { method: 'DELETE', notifyError: false },
     )
   },
 }

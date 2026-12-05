@@ -52,6 +52,11 @@ export class CreateToppingDto {
   @Min(0)
   price!: number;
 
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  imageUrl?: string | null;
+
   @Validate(ValidToppingSourceConstraint)
   @IsIn(['semiProduct', 'INGREDIENT'])
   itemType!: string;
@@ -90,6 +95,11 @@ export class UpdateToppingDto {
   @IsNumber()
   @Min(0)
   price?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  imageUrl?: string | null;
 
   @IsOptional()
   @IsIn(['semiProduct', 'INGREDIENT'])

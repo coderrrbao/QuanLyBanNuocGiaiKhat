@@ -3,9 +3,10 @@ import NumericInput from '../components/NumericInput'
 import { useToast } from '../components/ToastProvider'
 import { apiRequest, allowedToppings, branch as branchApi, product as productApi, storePrice as storePriceApi, topping as toppingApi } from '../lib/api'
 import { ApiError } from '../lib/api/client'
+import { productSizes as productSizeApi } from '../lib/api/resource'
 import type { ProductRecord, ProductInput } from '../lib/api/product'
 import type { ToppingRecord, ToppingSource } from '../lib/api/topping'
-import type { BranchProductPriceRecord } from '../lib/api/resource'
+import type { BranchProductPriceRecord, ProductSizeRecord } from '../lib/api/resource'
 
 function fmt(n: number) { 
   return n.toLocaleString('vi-VN') + '₫' 
@@ -49,6 +50,7 @@ export interface ToppingItem {
   semiProductId?: number | null
   ingredientId?: number | null
   unit: string
+  imageUrl?: string | null
   imagePreview: string
   imageFile?: File
   isActive: boolean
@@ -172,6 +174,21 @@ const initialProducts: ProductItem[] = [
 ]
 
 type CategoryRecord = { categoryId: number; categoryName: string }
+type ProductSizeDraft = {
+  sizeId: number | null
+  sizeName: string
+  sizeCode: string
+  extraPrice: string
+  ingredientPercentage: string
+}
+
+function normalizeProductSizes(sizes: ProductSizeRecord[]): ProductSizeRecord[] {
+  return sizes.map(size => ({
+    ...size,
+    sizeId: Number(size.sizeId),
+    productId: Number(size.productId),
+  }))
+}
 
 function mapProduct(record: ProductRecord, categories: CategoryRecord[], supplement?: ProductItem): ProductItem {
   const mock = supplement ?? initialProducts.find(item => item.productId === record.productId)
@@ -188,7 +205,7 @@ function mapProduct(record: ProductRecord, categories: CategoryRecord[], supplem
     volume: record.volume ?? 0,
     unit: record.unit,
     isActive: record.processingStatus === 'active',
-    allowedToppingIds: [...new Set(mock?.allowedToppingIds ?? [])],
+    allowedToppingIds: [...new Set(supplement?.allowedToppingIds ?? [])],
   }
 }
 
@@ -205,7 +222,8 @@ function mapTopping(record: ToppingRecord, sources: ToppingSource[], supplement?
     linkedItemName: source?.name ?? mock?.linkedItemName ?? '',
     standardQuantity: Number(record.standardQuantity),
     unit: source?.unit ?? mock?.unit ?? '',
-    imagePreview: mock?.imagePreview ?? '',
+    imageUrl: record.imageUrl,
+    imagePreview: record.imageUrl ?? supplement?.imagePreview ?? mock?.imagePreview ?? '',
     semiProductId: record.semiProductId,
     ingredientId: record.ingredientId,
     isActive: record.isActive,
@@ -215,15 +233,21 @@ function mapTopping(record: ToppingRecord, sources: ToppingSource[], supplement?
 interface Props {
   storeId?: number
   storeName?: string
+  initialTab?: 'products' | 'toppings' | 'store-prices'
 }
 
-export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: Props) {
+export default function Menu({
+  storeId = 2,
+  storeName = 'Cơ sở 1 – Q.1',
+  initialTab = 'products',
+}: Props) {
   const showToast = useToast()
-  const [activeTab, setActiveTab] = useState<'products' | 'toppings' | 'store-prices'>('products')
+  const [activeTab, setActiveTab] = useState<'products' | 'toppings' | 'store-prices'>(initialTab)
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState('all')
 
   const [productsList, setProductsList] = useState<ProductItem[]>([])
+  const [productSizesList, setProductSizesList] = useState<ProductSizeRecord[]>([])
   const [toppingsList, setToppingsList] = useState<ToppingItem[]>([])
   const [categoriesFromApi, setCategoriesFromApi] = useState<CategoryRecord[]>([])
   const [toppingSources, setToppingSources] = useState<ToppingSource[]>([])
@@ -234,7 +258,20 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
   const [selectedToppingId, setSelectedToppingId] = useState<number>(0)
 
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(null)
+  const [productNameError, setProductNameError] = useState('')
+  const [productPriceInput, setProductPriceInput] = useState('')
+  const [productPriceError, setProductPriceError] = useState('')
+  const [productVolumeInput, setProductVolumeInput] = useState('')
+  const [productVolumeError, setProductVolumeError] = useState('')
+  const [productUnitError, setProductUnitError] = useState('')
+  const [editingProductSizes, setEditingProductSizes] = useState<ProductSizeDraft[]>([])
+  const [productSizesError, setProductSizesError] = useState('')
   const [editingTopping, setEditingTopping] = useState<ToppingItem | null>(null)
+  const [editingToppingProductIds, setEditingToppingProductIds] = useState<number[]>([])
+  const [toppingValidationErrors, setToppingValidationErrors] = useState<Partial<Record<'toppingCode' | 'toppingName' | 'price' | 'standardQuantity' | 'source' | 'image', string>>>({})
+  const [toppingPriceInput, setToppingPriceInput] = useState('')
+  const [toppingQuantityInput, setToppingQuantityInput] = useState('')
+  const [toppingSaving, setToppingSaving] = useState(false)
 
   // State giá theo từng cửa hàng (Key: `storeId-productId`)
   const [selectedPriceStore, setSelectedPriceStore] = useState<number>(storeId)
@@ -245,22 +282,25 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
     let active = true
     Promise.all([
       productApi.findAll(),
+      productSizeApi.findAll(),
       toppingApi.findAll(),
       toppingApi.findSources(),
       apiRequest<CategoryRecord[]>('catalog/categories'),
       allowedToppings.findAll(),
       branchApi.findAll({ type: 'retail', limit: 100 }),
     ])
-      .then(([products, toppings, sources, categories, toppingLinks, branches]) => {
+      .then(([products, sizes, toppings, sources, categories, toppingLinks, branches]) => {
         if (!active) return
+        setProductSizesList(normalizeProductSizes(sizes))
         setCategoriesFromApi(categories)
         setToppingSources(sources)
         setRetailStores(branches.data.map(({ id, name, code }) => ({ id, name, code })))
         const mappedProducts = products.map(record => mapProduct(record, categories))
         toppingLinks.forEach(link => {
-          const item = mappedProducts.find(product => product.productId === link.productId)
-          if (item && !item.allowedToppingIds.includes(link.toppingId)) {
-            item.allowedToppingIds.push(link.toppingId)
+          const item = mappedProducts.find(product => Number(product.productId) === Number(link.productId))
+          const toppingId = Number(link.toppingId)
+          if (item && !item.allowedToppingIds.includes(toppingId)) {
+            item.allowedToppingIds.push(toppingId)
           }
         })
         const mappedToppings = toppings.map(record => mapTopping(record, sources))
@@ -316,9 +356,32 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
   const categories = ['all', ...Array.from(new Set(productsList.map(p => p.categoryName)))]
   const currentProduct = productsList.find(p => p.productId === selectedProductId) || productsList[0]
+  const currentProductSizes = currentProduct
+    ? productSizesList.filter(size => Number(size.productId) === Number(currentProduct.productId))
+    : []
   const currentTopping = toppingsList.find(t => t.toppingId === selectedToppingId) || toppingsList[0]
+  const currentToppingProducts = currentTopping
+    ? productsList.filter(product => product.allowedToppingIds.includes(currentTopping.toppingId))
+    : []
   const currentStoreInfo = retailStores.find(s => s.id === selectedPriceStore)
   const activeCustomPriceCount = productsList.filter(p => storeCustomPrices[`${selectedPriceStore}-${p.productId}`] !== undefined).length
+
+  const openToppingEditor = (topping: ToppingItem) => {
+    setEditingTopping({ ...topping })
+    setEditingToppingProductIds(productsList
+      .filter(product => product.allowedToppingIds.includes(topping.toppingId))
+      .map(product => product.productId))
+    setToppingPriceInput(String(topping.price))
+    setToppingQuantityInput(String(topping.standardQuantity))
+    setToppingValidationErrors({})
+  }
+
+  const closeToppingEditor = () => {
+    setEditingTopping(null)
+    setEditingToppingProductIds([])
+    setToppingValidationErrors({})
+    setToppingSaving(false)
+  }
 
   // Xử lý chọn file ảnh Sản phẩm
   const handleProductImageSelect = (e: ChangeEvent<HTMLInputElement>) => {
@@ -336,17 +399,115 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
   const handleToppingImageSelect = (e: ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0] && editingTopping) {
       const file = e.target.files[0]
+      if (!file.type.startsWith('image/') || file.size > 10 * 1024 * 1024) {
+        setToppingValidationErrors(previous => ({
+          ...previous,
+          image: 'Ảnh phải đúng định dạng và không vượt quá 10 MB.',
+        }))
+        e.target.value = ''
+        return
+      }
       setEditingTopping({
         ...editingTopping,
         imagePreview: URL.createObjectURL(file),
         imageFile: file
       })
+      setToppingValidationErrors(previous => ({ ...previous, image: undefined }))
     }
+  }
+
+  const openProductEditor = (product: ProductItem) => {
+    setEditingProduct({ ...product, allowedToppingIds: [...product.allowedToppingIds] })
+    setEditingProductSizes(productSizesList
+      .filter(size => Number(size.productId) === Number(product.productId))
+      .map(size => ({
+        sizeId: Number(size.sizeId),
+        sizeName: size.sizeName,
+        sizeCode: size.sizeCode,
+        extraPrice: String(size.extraPrice),
+        ingredientPercentage: String(size.ingredientPercentage),
+      })))
+    setProductSizesError('')
+    setProductNameError('')
+    setProductPriceInput(String(product.price))
+    setProductPriceError('')
+    setProductVolumeInput(String(product.volume))
+    setProductVolumeError('')
+    setProductUnitError('')
+  }
+
+  const closeProductEditor = () => {
+    setEditingProduct(null)
+    setProductNameError('')
+    setProductPriceError('')
+    setProductVolumeError('')
+    setProductUnitError('')
+    setEditingProductSizes([])
+    setProductSizesError('')
   }
 
   const handleSaveProduct = async () => {
     if (!editingProduct) return
+    const isCreatingProduct = editingProduct.productId < 0
+    const name = editingProduct.productName.trim()
+    if (name.length < 2 || name.length > 255) {
+      setProductNameError('Tên sản phẩm phải có từ 2 đến 255 ký tự.')
+      return
+    }
+    setProductNameError('')
+    const priceInput = productPriceInput.trim()
+    const price = Number(priceInput)
+    if (!priceInput || !/^\d+$/.test(priceInput) || !Number.isSafeInteger(price)) {
+      setProductPriceError(priceInput ? 'Giá niêm yết phải là số nguyên không âm.' : 'Vui lòng nhập giá niêm yết.')
+      return
+    }
+    setProductPriceError('')
+    const volumeInput = productVolumeInput.trim()
+    const volume = volumeInput ? Number(volumeInput) : 0
+    if (volumeInput && (!/^\d+$/.test(volumeInput) || !Number.isSafeInteger(volume) || volume < 0)) {
+      setProductVolumeError('Định mức phải là số nguyên không âm.')
+      return
+    }
+    setProductVolumeError('')
+    const unit = editingProduct.unit.trim()
+    if (!unit || unit.length > 20) {
+      setProductUnitError('Đơn vị phải có từ 1 đến 20 ký tự.')
+      return
+    }
+    setProductUnitError('')
+    const sizeErrors: string[] = []
+    const normalizedSizeCodes = new Set<string>()
+    editingProductSizes.forEach((size, index) => {
+      const sizeName = size.sizeName.trim()
+      const sizeCode = size.sizeCode.trim().toUpperCase()
+      const extraPriceInput = size.extraPrice.trim()
+      const ingredientPercentageInput = size.ingredientPercentage.trim()
+      const extraPrice = Number(extraPriceInput)
+      const ingredientPercentage = Number(ingredientPercentageInput)
+
+      if (!sizeName || sizeName.length > 50) sizeErrors.push(`Size ${index + 1}: nhập tên từ 1 đến 50 ký tự.`)
+      if (!sizeCode || sizeCode.length > 50) {
+        sizeErrors.push(`Size ${index + 1}: nhập mã từ 1 đến 50 ký tự.`)
+      } else if (normalizedSizeCodes.has(sizeCode)) {
+        sizeErrors.push(`Mã size "${sizeCode}" đang bị trùng.`)
+      }
+      if (sizeCode) normalizedSizeCodes.add(sizeCode)
+      if (!extraPriceInput || !/^\d+(?:\.\d+)?$/.test(extraPriceInput) || !Number.isFinite(extraPrice) || extraPrice < 0) {
+        sizeErrors.push(`Size ${index + 1}: giá cộng thêm phải là số không âm.`)
+      }
+      if (!ingredientPercentageInput || !/^\d+$/.test(ingredientPercentageInput) || !Number.isSafeInteger(ingredientPercentage) || ingredientPercentage < 0) {
+        sizeErrors.push(`Size ${index + 1}: tỷ lệ định lượng phải là số nguyên không âm.`)
+      }
+    })
+    if (sizeErrors.length > 0) {
+      setProductSizesError(sizeErrors[0])
+      showToast(sizeErrors[0], 'error')
+      return
+    }
+    setProductSizesError('')
+
     let imageUrl: string | undefined
+    let savingSizes = false
     try {
       if (editingProduct.imageFile) {
         imageUrl = await productApi.uploadImage(editingProduct.imageFile)
@@ -361,39 +522,73 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
     }
     const payload: ProductInput = {
       productCode: editingProduct.productCode,
-      name: editingProduct.productName.trim(),
+      name,
       categoryId: editingProduct.categoryId,
-      price: editingProduct.price,
+      price,
       type: editingProduct.productType,
       ...(imageUrl !== undefined && { imageUrl }),
-      volume: editingProduct.volume || null,
-      unit: editingProduct.unit,
+      volume: volume || null,
+      unit,
       processingStatus: editingProduct.isActive ? 'active' : 'hidden',
     }
     try {
-      const record = editingProduct.productId < 0
+      const record = isCreatingProduct
         ? await productApi.create(payload)
         : await productApi.updateByCode(editingProduct.productCode, payload)
       const saved = mapProduct(record, categoriesFromApi, editingProduct)
-      const currentLinks = await allowedToppings.findAll()
-      const existingIds = currentLinks.filter(link => link.productId === record.productId).map(link => link.toppingId)
-      const selectedIds = editingProduct.allowedToppingIds.filter(id => id > 0)
-      await Promise.all([
-        ...selectedIds.filter(id => !existingIds.includes(id)).map(toppingId =>
-          allowedToppings.create({ productId: record.productId, toppingId }),
-        ),
-        ...existingIds.filter(id => !selectedIds.includes(id)).map(toppingId =>
-          allowedToppings.delete(`${record.productId},${toppingId}`),
-        ),
-      ])
-      saved.allowedToppingIds = selectedIds
-      setProductsList(previous => editingProduct.productId < 0
-        ? [...previous, saved]
-        : previous.map(item => item.productId === editingProduct.productId ? saved : item))
+      if (isCreatingProduct) {
+        setEditingProduct(saved)
+        setProductsList(previous => previous.some(item => item.productId === saved.productId)
+          ? previous.map(item => item.productId === saved.productId ? saved : item)
+          : [...previous, saved])
+        setSelectedProductId(saved.productId)
+      }
+      savingSizes = true
+      const retainedSizeIds = editingProductSizes
+        .map(size => size.sizeId)
+        .filter((sizeId): sizeId is number => sizeId !== null)
+      const removedSizes = productSizesList.filter(size =>
+        size.productId === record.productId && !retainedSizeIds.includes(size.sizeId),
+      )
+      for (const size of removedSizes) {
+        await productSizeApi.delete(size.sizeId, { notifyError: false })
+        setProductSizesList(previous => previous.filter(item => item.sizeId !== size.sizeId))
+      }
+      for (let index = 0; index < editingProductSizes.length; index += 1) {
+        const draft = editingProductSizes[index]
+        const sizePayload = {
+          productId: record.productId,
+          sizeName: draft.sizeName.trim(),
+          sizeCode: draft.sizeCode.trim().toUpperCase(),
+          extraPrice: Number(draft.extraPrice),
+          ingredientPercentage: Number(draft.ingredientPercentage),
+        }
+        if (draft.sizeId === null) {
+          const createdSize = await productSizeApi.create(sizePayload, { notifyError: false })
+          setProductSizesList(previous => [...previous, createdSize])
+          setEditingProductSizes(previous => previous.map((size, sizeIndex) =>
+            sizeIndex === index ? { ...size, sizeId: createdSize.sizeId } : size,
+          ))
+        } else {
+          const updatedSize = await productSizeApi.update(draft.sizeId, sizePayload, { notifyError: false })
+          setProductSizesList(previous => previous.map(size =>
+            size.sizeId === updatedSize.sizeId ? updatedSize : size,
+          ))
+        }
+      }
+      setProductsList(previous => previous.some(item => item.productId === saved.productId)
+        ? previous.map(item => item.productId === saved.productId ? saved : item)
+        : [...previous, saved])
       setSelectedProductId(saved.productId)
-      setEditingProduct(null)
+      closeProductEditor()
+      showToast(isCreatingProduct
+        ? `Đã thêm sản phẩm "${saved.productName}".`
+        : `Đã lưu sản phẩm "${saved.productName}".`)
     } catch (reason) {
-      if (!(reason instanceof ApiError)) {
+      if (savingSizes) {
+        const detail = reason instanceof Error ? reason.message : 'Lỗi không xác định.'
+        showToast(`Sản phẩm đã lưu nhưng phần kích cỡ chưa hoàn tất: ${detail}`, 'error')
+      } else if (!(reason instanceof ApiError)) {
         showToast(reason instanceof Error ? reason.message : 'Không lưu được sản phẩm.', 'error')
       }
     }
@@ -401,30 +596,100 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
   const handleSaveTopping = async () => {
     if (!editingTopping) return
+    const isCreating = editingTopping.toppingId < 0
+    const toppingCode = editingTopping.toppingCode.trim().toUpperCase()
+    const toppingName = editingTopping.toppingName.trim()
+    const priceValue = toppingPriceInput.trim()
+    const quantityValue = toppingQuantityInput.trim()
+    const price = Number(priceValue)
+    const standardQuantity = Number(quantityValue)
+    const sourceId = editingTopping.itemType === 'semiProduct'
+      ? editingTopping.semiProductId
+      : editingTopping.ingredientId
+    const errors: typeof toppingValidationErrors = {}
+
+    if (!toppingCode || toppingCode.length > 50) {
+      errors.toppingCode = 'Mã topping phải có từ 1 đến 50 ký tự.'
+    } else if (toppingsList.some(item =>
+      item.toppingId !== editingTopping.toppingId && item.toppingCode.toUpperCase() === toppingCode,
+    )) {
+      errors.toppingCode = 'Mã topping đã tồn tại.'
+    }
+    if (!toppingName || toppingName.length > 100) {
+      errors.toppingName = 'Tên topping phải có từ 1 đến 100 ký tự.'
+    }
+    if (!priceValue || !/^\d+(?:\.\d+)?$/.test(priceValue) || !Number.isFinite(price) || price < 0) {
+      errors.price = 'Phụ thu phải là số không âm hợp lệ.'
+    }
+    if (!quantityValue || !/^\d+(?:\.\d+)?$/.test(quantityValue) || !Number.isFinite(standardQuantity) || standardQuantity <= 0) {
+      errors.standardQuantity = 'Định mức phải là số lớn hơn 0.'
+    }
+    if (!toppingSources.some(source => source.itemType === editingTopping.itemType && source.id === sourceId)) {
+      errors.source = 'Vui lòng chọn mặt hàng kho hợp lệ để trừ.'
+    }
+    setToppingValidationErrors(errors)
+    if (Object.keys(errors).length > 0) return
+
+    setToppingSaving(true)
+    let toppingWasSaved = false
     try {
+      const imageUrl = editingTopping.imageFile
+        ? await productApi.uploadImage(editingTopping.imageFile)
+        : editingTopping.imageUrl ?? null
       const payload = {
-        toppingCode: editingTopping.toppingCode,
-        name: editingTopping.toppingName.trim(),
-        price: editingTopping.price,
+        toppingCode,
+        name: toppingName,
+        price,
+        imageUrl,
         itemType: editingTopping.itemType,
         semiProductId: editingTopping.itemType === 'semiProduct' ? editingTopping.semiProductId ?? null : null,
         ingredientId: editingTopping.itemType === 'INGREDIENT' ? editingTopping.ingredientId ?? null : null,
-        standardQuantity: editingTopping.standardQuantity,
+        standardQuantity,
         isActive: editingTopping.isActive,
       }
-      const record = editingTopping.toppingId < 0
+      const record = isCreating
         ? await toppingApi.create(payload)
         : await toppingApi.updateByCode(editingTopping.toppingCode, payload)
       const saved = mapTopping(record, toppingSources, editingTopping)
-      setToppingsList(previous => editingTopping.toppingId < 0
-        ? [...previous, saved]
+      toppingWasSaved = true
+      setToppingsList(previous => isCreating
+        ? previous.some(item => item.toppingId === saved.toppingId) ? previous : [...previous, saved]
         : previous.map(item => item.toppingId === editingTopping.toppingId ? saved : item))
+      setEditingTopping(saved)
       setSelectedToppingId(saved.toppingId)
-      setEditingTopping(null)
+
+      const currentLinks = await allowedToppings.findAll({ notifyError: false })
+      const existingProductIds = currentLinks
+        .filter(link => Number(link.toppingId) === Number(saved.toppingId))
+        .map(link => Number(link.productId))
+      const selectedProductIds = [...new Set(editingToppingProductIds.filter(id => id > 0))]
+      await Promise.all([
+        ...selectedProductIds.filter(id => !existingProductIds.includes(id)).map(productId =>
+          allowedToppings.create({ productId, toppingId: saved.toppingId }, { notifyError: false }),
+        ),
+        ...existingProductIds.filter(id => !selectedProductIds.includes(id)).map(productId =>
+          allowedToppings.delete(`${productId},${saved.toppingId}`, { notifyError: false }),
+        ),
+      ])
+      setProductsList(previous => previous.map(product => ({
+        ...product,
+        allowedToppingIds: selectedProductIds.includes(product.productId)
+          ? [...new Set([...product.allowedToppingIds, saved.toppingId])]
+          : product.allowedToppingIds.filter(id => id !== saved.toppingId),
+      })))
+      closeToppingEditor()
+      showToast(`Đã lưu topping và ${selectedProductIds.length} liên kết sản phẩm.`)
     } catch (reason) {
-      if (!(reason instanceof ApiError)) {
+      if (toppingWasSaved) {
+        const detail = reason instanceof Error ? reason.message : 'Lỗi không xác định.'
+        showToast(`Đã lưu topping nhưng chưa cập nhật được liên kết sản phẩm: ${detail}`, 'error')
+      } else if (isCreating && reason instanceof ApiError && reason.status === 409) {
+        setToppingValidationErrors(previous => ({ ...previous, toppingCode: reason.message }))
+      } else if (!(reason instanceof ApiError)) {
         showToast(reason instanceof Error ? reason.message : 'Không lưu được topping.', 'error')
       }
+    } finally {
+      setToppingSaving(false)
     }
   }
 
@@ -574,10 +839,10 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                   unit: 'ml',
                   imagePreview: 'https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=500&auto=format&fit=crop&q=80',
                   isActive: true,
-                  allowedToppingIds: [1]
+                  allowedToppingIds: []
                 }
                 setSelectedProductId(newId)
-                setEditingProduct(newProd)
+                openProductEditor(newProd)
               }}
               style={{ background: '#00a884', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
             >
@@ -589,23 +854,25 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
             <button
               onClick={() => {
                 const newId = -Date.now()
-                const source = toppingSources.find(item => item.itemType === 'semiProduct')
+                const source = toppingSources.find(item => item.itemType === 'semiProduct') ?? toppingSources[0]
+                const itemType = source?.itemType ?? 'semiProduct'
                 const newTop: ToppingItem = {
                   toppingId: newId,
                   toppingCode: `TOP-${Date.now()}`,
                   toppingName: 'Topping mới',
                   price: 6000,
-                  itemType: 'semiProduct',
+                  itemType,
                   linkedItemName: source?.name ?? '',
                   standardQuantity: 30,
                   unit: source?.unit ?? '',
-                  imagePreview: 'https://images.unsplash.com/photo-1541658016709-82535e94bc69?w=400&auto=format&fit=crop&q=80',
-                  semiProductId: source?.id ?? null,
-                  ingredientId: null,
+                  imageUrl: null,
+                  imagePreview: '',
+                  semiProductId: itemType === 'semiProduct' ? source?.id ?? null : null,
+                  ingredientId: itemType === 'INGREDIENT' ? source?.id ?? null : null,
                   isActive: true
                 }
                 setSelectedToppingId(newId)
-                setEditingTopping(newTop)
+                openToppingEditor(newTop)
               }}
               style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
             >
@@ -706,7 +973,9 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                            p.productName.toLowerCase().includes(searchTerm.toLowerCase()))
               .map(prod => {
                 const isSelected = prod.productId === selectedProductId
-                const marginPct = Math.round(((prod.price - prod.costEstimate) / prod.price) * 100)
+                const marginPct = prod.price > 0
+                  ? `${Math.round(((prod.price - prod.costEstimate) / prod.price) * 100)}%`
+                  : '—'
 
                 return (
                   <div
@@ -741,7 +1010,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       </div>
 
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', borderTop: '1px solid #f8fafc', paddingTop: 4 }}>
-                        <span style={{ fontSize: 11, color: '#64748b' }}>Vốn: {fmt(prod.costEstimate)} ({marginPct}%)</span>
+                        <span style={{ fontSize: 11, color: '#64748b' }}>Vốn: {fmt(prod.costEstimate)} ({marginPct})</span>
                         <strong style={{ fontSize: 13, color: '#0f172a' }}>{fmt(prod.price)}</strong>
                       </div>
                     </div>
@@ -760,7 +1029,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentProduct.productCode}</span>
                       <div style={{ display: 'flex', gap: 5 }}>
                         <button
-                          onClick={() => setEditingProduct(JSON.parse(JSON.stringify(currentProduct)))}
+                          onClick={() => openProductEditor(currentProduct)}
                           style={{ background: '#00a884', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
                         >
                           Sửa món
@@ -782,32 +1051,30 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
 
                 <div style={{ marginTop: 12 }}>
                   <div style={{ fontSize: 11.5, fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: 6 }}>
-                    Topping Cho Phép Gọi Cùng ({currentProduct.allowedToppingIds.length})
+                    Kích cỡ bán ({currentProductSizes.length})
                   </div>
-
-                  {currentProduct.allowedToppingIds.length === 0 ? (
-                    <div style={{ background: '#f8fafc', border: '1px dashed #cbd5e1', padding: '10px', borderRadius: 6, textAlign: 'center', fontSize: 11.5, color: '#64748b' }}>
-                      Món này không hỗ trợ thêm topping.
+                  {currentProductSizes.length === 0 ? (
+                    <div style={{ background: '#f8fafc', border: '1px dashed #cbd5e1', padding: 10, borderRadius: 6, fontSize: 11.5, color: '#64748b' }}>
+                      Chưa khai báo size. Món đang dùng giá và định mức gốc.
                     </div>
                   ) : (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                      {currentProduct.allowedToppingIds.map(topId => {
-                        const top = toppingsList.find(t => t.toppingId === topId)
-                        if (!top) return null
-
-                        return (
-                          <div key={top.toppingId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 5 }}>
-                            <SafeImage src={top.imagePreview} alt={top.toppingName} style={{ width: 28, height: 28, borderRadius: 3, objectFit: 'cover' }} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              <div style={{ fontSize: 11, fontWeight: 700, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{top.toppingName}</div>
-                              <div style={{ fontSize: 10, color: '#059669', fontWeight: 600 }}>+{fmt(top.price)}</div>
-                            </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      {currentProductSizes.map(size => (
+                        <div key={size.sizeId} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '7px 9px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 5 }}>
+                          <div style={{ minWidth: 0 }}>
+                            <strong style={{ fontSize: 11.5, color: '#0f172a' }}>{size.sizeName}</strong>
+                            <span style={{ marginLeft: 6, fontSize: 10, color: '#64748b' }}>{size.sizeCode}</span>
                           </div>
-                        )
-                      })}
+                          <div style={{ flexShrink: 0, textAlign: 'right', fontSize: 10.5, color: '#475569' }}>
+                            <div>Phụ thu: <strong style={{ color: '#0284c7' }}>+{fmt(Number(size.extraPrice))}</strong></div>
+                            <div>Định lượng: <strong>{Number(size.ingredientPercentage)}%</strong></div>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
+
               </>
             )}
           </div>
@@ -874,7 +1141,7 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       <span style={{ fontSize: 10.5, color: '#64748b', fontWeight: 600 }}>{currentTopping.toppingCode}</span>
                       <div style={{ display: 'flex', gap: 5 }}>
                         <button
-                          onClick={() => setEditingTopping(JSON.parse(JSON.stringify(currentTopping)))}
+                          onClick={() => openToppingEditor(currentTopping)}
                           style={{ background: '#0284c7', color: '#fff', border: 'none', padding: '4px 10px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
                         >
                           Sửa Topping
@@ -912,6 +1179,25 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       <strong style={{ color: '#059669' }}>{currentTopping.standardQuantity} {currentTopping.unit}</strong>
                     </div>
                   </div>
+                </div>
+
+                <div style={{ marginTop: 12 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: 6 }}>
+                    Sản phẩm được phép thêm ({currentToppingProducts.length})
+                  </div>
+                  {currentToppingProducts.length === 0 ? (
+                    <div style={{ background: '#f8fafc', border: '1px dashed #cbd5e1', padding: 10, borderRadius: 6, fontSize: 11.5, color: '#64748b' }}>
+                      Chưa liên kết sản phẩm với topping này.
+                    </div>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {currentToppingProducts.map(product => (
+                        <span key={product.productId} style={{ background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1d4ed8', padding: '4px 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 600 }}>
+                          {product.productName}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </>
             )}
@@ -1120,12 +1406,14 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       {editingProduct && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 14 }}
-          onClick={() => setEditingProduct(null)}
+          onClick={closeProductEditor}
         >
           <div style={{ background: '#fff', borderRadius: 8, width: '100%', maxWidth: 540, padding: 18, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ fontSize: 15, color: '#0f172a' }}>Chỉnh Sửa Món: {editingProduct.productName}</strong>
-              <button onClick={() => setEditingProduct(null)} style={{ border: 'none', background: 'none', fontSize: 16, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
+              <strong style={{ fontSize: 15, color: '#0f172a' }}>
+                {editingProduct.productId < 0 ? 'Tạo sản phẩm mới' : `Chỉnh sửa món: ${editingProduct.productName}`}
+              </strong>
+              <button onClick={closeProductEditor} style={{ border: 'none', background: 'none', fontSize: 16, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
@@ -1141,13 +1429,21 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
               </div>
 
               <div style={{ gridColumn: 'span 2' }}>
-                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Tên món</label>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Tên sản phẩm *</label>
                 <input
                   type="text"
                   value={editingProduct.productName}
-                  onChange={e => setEditingProduct({ ...editingProduct, productName: e.target.value })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                  maxLength={255}
+                  onChange={e => {
+                    const productName = e.target.value
+                    setEditingProduct({ ...editingProduct, productName })
+                    setProductNameError(productName.trim().length < 2 ? 'Tên sản phẩm phải có ít nhất 2 ký tự.' : '')
+                  }}
+                  aria-invalid={Boolean(productNameError)}
+                  aria-describedby={productNameError ? 'product-name-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${productNameError ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4 }}
                 />
+                {productNameError && <p id="product-name-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{productNameError}</p>}
               </div>
 
               <div>
@@ -1170,66 +1466,239 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
               </div>
 
               <div>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Loại sản phẩm *</label>
+                <select
+                  value={editingProduct.productType}
+                  onChange={e => {
+                    const productType = e.target.value
+                    if (productType === 'processed' || productType === 'packaged') {
+                      setEditingProduct({ ...editingProduct, productType })
+                    }
+                  }}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
+                >
+                  <option value="processed">Chế biến</option>
+                  <option value="packaged">Đóng gói</option>
+                </select>
+              </div>
+
+              <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Giá niêm yết (VNĐ)</label>
-                <NumericInput
-                  value={editingProduct.price}
-                  onChange={e => setEditingProduct({ ...editingProduct, price: parseInt(e.target.value) || 0 })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, fontWeight: 700 }}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={productPriceInput}
+                  onChange={e => {
+                    const value = e.target.value
+                    const normalizedValue = value.trim()
+                    setProductPriceInput(value)
+                    setProductPriceError(!normalizedValue
+                      ? 'Vui lòng nhập giá niêm yết.'
+                      : !/^\d+$/.test(normalizedValue) || !Number.isSafeInteger(Number(normalizedValue))
+                        ? 'Giá niêm yết phải là số nguyên không âm.'
+                        : '')
+                  }}
+                  aria-invalid={Boolean(productPriceError)}
+                  aria-describedby={productPriceError ? 'product-price-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${productPriceError ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4, fontWeight: 700 }}
                 />
+                {productPriceError && <p id="product-price-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{productPriceError}</p>}
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Đơn vị *</label>
+                <input
+                  type="text"
+                  value={editingProduct.unit}
+                  maxLength={20}
+                  placeholder="Ví dụ: ml, ly, chai, gói"
+                  onChange={e => {
+                    const unit = e.target.value
+                    setEditingProduct({ ...editingProduct, unit })
+                    setProductUnitError(unit.trim() ? '' : 'Vui lòng nhập đơn vị.')
+                  }}
+                  aria-invalid={Boolean(productUnitError)}
+                  aria-describedby={productUnitError ? 'product-unit-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${productUnitError ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4 }}
+                />
+                {productUnitError && <p id="product-unit-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{productUnitError}</p>}
               </div>
 
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Định mức ({editingProduct.unit})</label>
-                <NumericInput
-                  value={editingProduct.volume}
-                  onChange={e => setEditingProduct({ ...editingProduct, volume: parseInt(e.target.value) || 0 })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={productVolumeInput}
+                  onChange={e => {
+                    const value = e.target.value
+                    setProductVolumeInput(value)
+                    setProductVolumeError(value && !/^\d+$/.test(value) ? 'Định mức phải là số nguyên không âm.' : '')
+                  }}
+                  aria-invalid={Boolean(productVolumeError)}
+                  aria-describedby={productVolumeError ? 'product-volume-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${productVolumeError ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4 }}
                 />
+                {productVolumeError && <p id="product-volume-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{productVolumeError}</p>}
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Trạng thái</label>
+                <select
+                  value={editingProduct.isActive ? 'active' : 'hidden'}
+                  onChange={e => setEditingProduct({
+                    ...editingProduct,
+                    isActive: e.target.value === 'active',
+                  })}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
+                >
+                  <option value="active">Đang bán</option>
+                  <option value="hidden">Ẩn</option>
+                </select>
               </div>
 
             </div>
 
-            <div style={{ fontSize: 11, fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', marginBottom: 6 }}>
-              Topping Chọn Kèm Hợp Lệ
-            </div>
+            <section style={{ marginBottom: 14, padding: 10, border: '1px solid #e2e8f0', borderRadius: 6, background: '#f8fafc' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
+                <div>
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#0f172a', textTransform: 'uppercase' }}>Kích cỡ sản phẩm</div>
+                  <div style={{ fontSize: 10, color: '#64748b', marginTop: 2 }}>Khai báo size để POS tính phụ thu và định lượng nguyên liệu.</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProductSizes(previous => [...previous, {
+                      sizeId: null,
+                      sizeName: '',
+                      sizeCode: '',
+                      extraPrice: '0',
+                      ingredientPercentage: '100',
+                    }])
+                    setProductSizesError('')
+                  }}
+                  style={{ border: '1px solid #00a884', color: '#008f70', background: '#fff', padding: '4px 8px', borderRadius: 4, fontSize: 10.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                >
+                  + Thêm size
+                </button>
+              </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5, marginBottom: 14 }}>
-              {toppingsList.map(t => {
-                const isChecked = editingProduct.allowedToppingIds.includes(t.toppingId)
-
-                return (
-                  <label key={t.toppingId} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '4px 6px', border: '1px solid #e2e8f0', borderRadius: 4, background: isChecked ? '#ecfdf5' : '#fff', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={e => {
-                        if (e.target.checked) {
-                          setEditingProduct({
-                            ...editingProduct,
-                            allowedToppingIds: [...editingProduct.allowedToppingIds, t.toppingId]
-                          })
-                        } else {
-                          setEditingProduct({
-                            ...editingProduct,
-                            allowedToppingIds: editingProduct.allowedToppingIds.filter(id => id !== t.toppingId)
-                          })
-                        }
-                      }}
-                    />
-                    <span style={{ fontSize: 11, color: '#1e293b', fontWeight: isChecked ? 700 : 500 }}>
-                      {t.toppingName} (+{fmt(t.price)})
-                    </span>
-                  </label>
-                )
-              })}
-            </div>
+              {editingProductSizes.length === 0 && (
+                <p style={{ margin: 0, fontSize: 11, color: '#64748b' }}>Chưa có size. POS sẽ dùng giá và định mức gốc của sản phẩm.</p>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+                {editingProductSizes.map((size, index) => {
+                  const normalizedCode = size.sizeCode.trim().toUpperCase()
+                  const duplicateCode = Boolean(normalizedCode) && editingProductSizes.some((other, otherIndex) =>
+                    otherIndex !== index && other.sizeCode.trim().toUpperCase() === normalizedCode,
+                  )
+                  const nameError = !size.sizeName.trim() ? 'Nhập tên size.' : size.sizeName.length > 50 ? 'Tên tối đa 50 ký tự.' : ''
+                  const codeError = !normalizedCode
+                    ? 'Nhập mã size.'
+                    : size.sizeCode.length > 50
+                      ? 'Mã tối đa 50 ký tự.'
+                      : duplicateCode
+                        ? 'Mã size đang bị trùng.'
+                        : ''
+                  const extraPriceError = !/^\d+(?:\.\d+)?$/.test(size.extraPrice) || !Number.isFinite(Number(size.extraPrice)) || Number(size.extraPrice) < 0
+                    ? 'Nhập số không âm.'
+                    : ''
+                  const percentageError = !/^\d+$/.test(size.ingredientPercentage) || !Number.isSafeInteger(Number(size.ingredientPercentage)) || Number(size.ingredientPercentage) < 0
+                    ? 'Nhập số nguyên không âm.'
+                    : ''
+                  const updateSize = (patch: Partial<ProductSizeDraft>) => {
+                    setEditingProductSizes(previous => previous.map((item, itemIndex) =>
+                      itemIndex === index ? { ...item, ...patch } : item,
+                    ))
+                    setProductSizesError('')
+                  }
+                  const inputStyle = (invalid: boolean): React.CSSProperties => ({
+                    boxSizing: 'border-box',
+                    width: '100%',
+                    minWidth: 0,
+                    padding: '5px 6px',
+                    fontSize: 11,
+                    border: `1px solid ${invalid ? '#ef4444' : '#cbd5e1'}`,
+                    borderRadius: 4,
+                  })
+                  const fieldStyle: React.CSSProperties = { display: 'flex', minWidth: 0, flexDirection: 'column', gap: 2 }
+                  const fieldError = (message: string) => message
+                    ? <small role="alert" style={{ color: '#dc2626', fontSize: 9, lineHeight: 1.2 }}>{message}</small>
+                    : null
+                  return (
+                    <div key={size.sizeId ?? `new-size-${index}`} style={{ display: 'grid', gridTemplateColumns: '1fr 0.8fr 0.85fr 0.9fr auto', gap: 5, alignItems: 'start' }}>
+                      <div style={fieldStyle}>
+                        <input
+                          aria-label={`Tên size ${index + 1}`}
+                          aria-invalid={Boolean(nameError)}
+                          placeholder="Tên size"
+                          maxLength={50}
+                          value={size.sizeName}
+                          onChange={event => updateSize({ sizeName: event.target.value })}
+                          style={inputStyle(Boolean(nameError))}
+                        />
+                        {fieldError(nameError)}
+                      </div>
+                      <div style={fieldStyle}>
+                        <input
+                          aria-label={`Mã size ${index + 1}`}
+                          aria-invalid={Boolean(codeError)}
+                          placeholder="Mã size"
+                          maxLength={50}
+                          value={size.sizeCode}
+                          onChange={event => updateSize({ sizeCode: event.target.value.toUpperCase() })}
+                          style={inputStyle(Boolean(codeError))}
+                        />
+                        {fieldError(codeError)}
+                      </div>
+                      <div style={fieldStyle}>
+                        <input
+                          aria-label={`Phụ thu size ${index + 1}`}
+                          aria-invalid={Boolean(extraPriceError)}
+                          placeholder="Phụ thu"
+                          inputMode="decimal"
+                          value={size.extraPrice}
+                          onChange={event => updateSize({ extraPrice: event.target.value })}
+                          style={inputStyle(Boolean(extraPriceError))}
+                        />
+                        {fieldError(extraPriceError)}
+                      </div>
+                      <div style={fieldStyle}>
+                        <input
+                          aria-label={`Tỷ lệ định lượng size ${index + 1}`}
+                          aria-invalid={Boolean(percentageError)}
+                          placeholder="% định lượng"
+                          inputMode="numeric"
+                          value={size.ingredientPercentage}
+                          onChange={event => updateSize({ ingredientPercentage: event.target.value })}
+                          style={inputStyle(Boolean(percentageError))}
+                        />
+                        {fieldError(percentageError)}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={`Xóa size ${index + 1}`}
+                        onClick={() => {
+                          setEditingProductSizes(previous => previous.filter((_, itemIndex) => itemIndex !== index))
+                          setProductSizesError('')
+                        }}
+                        style={{ border: 'none', background: 'transparent', color: '#dc2626', fontSize: 16, cursor: 'pointer', padding: '2px 4px' }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+              {productSizesError && <p role="alert" style={{ margin: '6px 0 0', color: '#dc2626', fontSize: 11 }}>{productSizesError}</p>}
+            </section>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-              <button onClick={() => setEditingProduct(null)} style={{ border: '1px solid #cbd5e1', background: '#fff', padding: '5px 12px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}>
+              <button onClick={closeProductEditor} style={{ border: '1px solid #cbd5e1', background: '#fff', padding: '5px 12px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}>
                 Hủy
               </button>
               <button onClick={handleSaveProduct} style={{ border: 'none', background: '#00a884', color: '#fff', padding: '5px 14px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-                Lưu Thay Đổi
+                {editingProduct.productId < 0 ? 'Tạo sản phẩm' : 'Lưu thay đổi'}
               </button>
             </div>
           </div>
@@ -1242,12 +1711,14 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
       {editingTopping && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 14 }}
-          onClick={() => setEditingTopping(null)}
+          onClick={closeToppingEditor}
         >
           <div style={{ background: '#fff', borderRadius: 8, width: '100%', maxWidth: 480, padding: 18, maxHeight: '90vh', overflowY: 'auto' }} onClick={e => e.stopPropagation()}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <strong style={{ fontSize: 15, color: '#0f172a' }}>Chỉnh Sửa Topping: {editingTopping.toppingName}</strong>
-              <button onClick={() => setEditingTopping(null)} style={{ border: 'none', background: 'none', fontSize: 16, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
+              <strong style={{ fontSize: 15, color: '#0f172a' }}>
+                {editingTopping.toppingId < 0 ? 'Tạo topping mới' : `Chỉnh sửa topping: ${editingTopping.toppingName}`}
+              </strong>
+              <button onClick={closeToppingEditor} style={{ border: 'none', background: 'none', fontSize: 16, cursor: 'pointer', color: '#94a3b8' }}>✕</button>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
@@ -1259,38 +1730,120 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                     Ảnh Topping (Tải từ máy)
                   </label>
                   <input type="file" accept="image/*" onChange={handleToppingImageSelect} style={{ fontSize: 11, color: '#64748b' }} />
+                  {toppingValidationErrors.image && <p role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.image}</p>}
                 </div>
+                {(editingTopping.imagePreview || editingTopping.imageUrl) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingTopping({ ...editingTopping, imagePreview: '', imageUrl: null, imageFile: undefined })
+                      setToppingValidationErrors(previous => ({ ...previous, image: undefined }))
+                    }}
+                    style={{ border: '1px solid #fecaca', background: '#fff', color: '#dc2626', borderRadius: 4, padding: '4px 7px', fontSize: 11, cursor: 'pointer' }}
+                  >
+                    Bỏ ảnh
+                  </button>
+                )}
               </div>
 
               <div style={{ gridColumn: 'span 2' }}>
-                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Tên Topping</label>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Mã topping *</label>
+                <input
+                  type="text"
+                  value={editingTopping.toppingCode}
+                  disabled={editingTopping.toppingId >= 0}
+                  maxLength={50}
+                  onChange={e => {
+                    const toppingCode = e.target.value
+                    setEditingTopping({ ...editingTopping, toppingCode })
+                    const normalizedCode = toppingCode.trim().toUpperCase()
+                    const duplicate = toppingsList.some(item =>
+                      item.toppingId !== editingTopping.toppingId && item.toppingCode.toUpperCase() === normalizedCode,
+                    )
+                    setToppingValidationErrors(previous => ({
+                      ...previous,
+                      toppingCode: !normalizedCode
+                        ? 'Vui lòng nhập mã topping.'
+                        : duplicate
+                          ? 'Mã topping đã tồn tại.'
+                          : undefined,
+                    }))
+                  }}
+                  aria-invalid={Boolean(toppingValidationErrors.toppingCode)}
+                  aria-describedby={toppingValidationErrors.toppingCode ? 'topping-code-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${toppingValidationErrors.toppingCode ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4, background: editingTopping.toppingId >= 0 ? '#f8fafc' : '#fff' }}
+                />
+                {toppingValidationErrors.toppingCode && <p id="topping-code-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.toppingCode}</p>}
+              </div>
+
+              <div style={{ gridColumn: 'span 2' }}>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Tên topping *</label>
                 <input
                   type="text"
                   value={editingTopping.toppingName}
-                  onChange={e => setEditingTopping({ ...editingTopping, toppingName: e.target.value })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                  maxLength={100}
+                  onChange={e => {
+                    const toppingName = e.target.value
+                    setEditingTopping({ ...editingTopping, toppingName })
+                    setToppingValidationErrors(previous => ({
+                      ...previous,
+                      toppingName: toppingName.trim() ? undefined : 'Vui lòng nhập tên topping.',
+                    }))
+                  }}
+                  aria-invalid={Boolean(toppingValidationErrors.toppingName)}
+                  aria-describedby={toppingValidationErrors.toppingName ? 'topping-name-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${toppingValidationErrors.toppingName ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4 }}
                 />
+                {toppingValidationErrors.toppingName && <p id="topping-name-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.toppingName}</p>}
               </div>
 
               <div>
-                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Phụ thu (VNĐ)</label>
-                <NumericInput
-                  value={editingTopping.price}
-                  onChange={e => setEditingTopping({ ...editingTopping, price: parseInt(e.target.value) || 0 })}
-                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, fontWeight: 700 }}
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Phụ thu (VNĐ) *</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={toppingPriceInput}
+                  onChange={e => {
+                    const price = e.target.value
+                    setToppingPriceInput(price)
+                    setToppingValidationErrors(previous => ({
+                      ...previous,
+                      price: /^\d+(?:\.\d+)?$/.test(price.trim()) && Number.isFinite(Number(price)) && Number(price) >= 0
+                        ? undefined
+                        : 'Phụ thu phải là số không âm hợp lệ.',
+                    }))
+                  }}
+                  aria-invalid={Boolean(toppingValidationErrors.price)}
+                  aria-describedby={toppingValidationErrors.price ? 'topping-price-error' : undefined}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${toppingValidationErrors.price ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4, fontWeight: 700 }}
                 />
+                {toppingValidationErrors.price && <p id="topping-price-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.price}</p>}
               </div>
 
               <div>
-                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Định mức / phần</label>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Định mức / phần *</label>
                 <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
-                  <NumericInput
-                    value={editingTopping.standardQuantity}
-                    onChange={e => setEditingTopping({ ...editingTopping, standardQuantity: parseFloat(e.target.value) || 0 })}
-                    style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4 }}
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={toppingQuantityInput}
+                    onChange={e => {
+                      const quantity = e.target.value
+                      setToppingQuantityInput(quantity)
+                      setToppingValidationErrors(previous => ({
+                        ...previous,
+                        standardQuantity: /^\d+(?:\.\d+)?$/.test(quantity.trim()) && Number.isFinite(Number(quantity)) && Number(quantity) > 0
+                          ? undefined
+                          : 'Định mức phải là số lớn hơn 0.',
+                      }))
+                    }}
+                    aria-invalid={Boolean(toppingValidationErrors.standardQuantity)}
+                    aria-describedby={toppingValidationErrors.standardQuantity ? 'topping-quantity-error' : undefined}
+                    style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: `1px solid ${toppingValidationErrors.standardQuantity ? '#ef4444' : '#cbd5e1'}`, borderRadius: 4 }}
                   />
                   <span style={{ fontSize: 11, color: '#64748b' }}>{editingTopping.unit}</span>
                 </div>
+                {toppingValidationErrors.standardQuantity && <p id="topping-quantity-error" role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.standardQuantity}</p>}
               </div>
 
               <div>
@@ -1298,7 +1851,8 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                 <select
                   value={editingTopping.itemType}
                   onChange={e => {
-                    const itemType = e.target.value as ToppingItem['itemType']
+                    const itemType = e.target.value
+                    if (itemType !== 'semiProduct' && itemType !== 'INGREDIENT') return
                     const source = toppingSources.find(item => item.itemType === itemType)
                     setEditingTopping({
                       ...editingTopping,
@@ -1308,6 +1862,10 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       semiProductId: itemType === 'semiProduct' ? source?.id ?? null : null,
                       ingredientId: itemType === 'INGREDIENT' ? source?.id ?? null : null,
                     })
+                    setToppingValidationErrors(previous => ({
+                      ...previous,
+                      source: source ? undefined : 'Không có mặt hàng kho thuộc loại nguồn này.',
+                    }))
                   }}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
                 >
@@ -1329,6 +1887,10 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                       semiProductId: editingTopping.itemType === 'semiProduct' ? source?.id ?? null : null,
                       ingredientId: editingTopping.itemType === 'INGREDIENT' ? source?.id ?? null : null,
                     })
+                    setToppingValidationErrors(previous => ({
+                      ...previous,
+                      source: source ? undefined : 'Vui lòng chọn mặt hàng kho để trừ.',
+                    }))
                   }}
                   style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
                 >
@@ -1337,15 +1899,62 @@ export default function Menu({ storeId = 2, storeName = 'Cơ sở 1 – Q.1' }: 
                     <option key={source.id} value={source.id}>{source.name}</option>,
                   )}
                 </select>
+                {toppingValidationErrors.source && <p role="alert" style={{ margin: '4px 0 0', color: '#dc2626', fontSize: 11 }}>{toppingValidationErrors.source}</p>}
+              </div>
+
+              <div>
+                <label style={{ fontSize: 11, fontWeight: 600, color: '#475569', display: 'block', marginBottom: 2 }}>Trạng thái</label>
+                <select
+                  value={editingTopping.isActive ? 'active' : 'hidden'}
+                  onChange={e => setEditingTopping({ ...editingTopping, isActive: e.target.value === 'active' })}
+                  style={{ width: '100%', padding: '5px 7px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 4, background: '#fff' }}
+                >
+                  <option value="active">Đang bán</option>
+                  <option value="hidden">Ẩn</option>
+                </select>
               </div>
             </div>
 
+            <section style={{ marginBottom: 14, padding: 10, border: '1px solid #e2e8f0', borderRadius: 6, background: '#f8fafc' }}>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#0f172a', textTransform: 'uppercase', marginBottom: 3 }}>
+                Liên kết sản phẩm
+              </div>
+              <div style={{ fontSize: 10, color: '#64748b', marginBottom: 7 }}>
+                Chọn các sản phẩm được phép gọi topping này. Liên kết sẽ lưu vào bảng sản phẩm-topping.
+              </div>
+              {productsList.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 11, color: '#64748b' }}>Chưa có sản phẩm để liên kết.</p>
+              ) : (
+                <div style={{ maxHeight: 150, overflowY: 'auto', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                  {productsList.map(product => {
+                    const checked = editingToppingProductIds.includes(product.productId)
+                    return (
+                      <label key={product.productId} style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, padding: '5px 6px', border: '1px solid #e2e8f0', borderRadius: 4, background: checked ? '#eff6ff' : '#fff', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={event => {
+                            setEditingToppingProductIds(previous => event.target.checked
+                              ? previous.includes(product.productId) ? previous : [...previous, product.productId]
+                              : previous.filter(id => id !== product.productId))
+                          }}
+                        />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 10.5, color: '#1e293b', fontWeight: checked ? 700 : 500 }}>
+                          {product.productName}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              )}
+            </section>
+
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
-              <button onClick={() => setEditingTopping(null)} style={{ border: '1px solid #cbd5e1', background: '#fff', padding: '5px 12px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}>
+              <button type="button" onClick={closeToppingEditor} style={{ border: '1px solid #cbd5e1', background: '#fff', padding: '5px 12px', borderRadius: 4, fontSize: 11.5, cursor: 'pointer' }}>
                 Hủy
               </button>
-              <button onClick={handleSaveTopping} style={{ border: 'none', background: '#0284c7', color: '#fff', padding: '5px 14px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}>
-                Lưu Topping
+              <button type="button" disabled={toppingSaving} onClick={() => void handleSaveTopping()} style={{ border: 'none', background: '#0284c7', color: '#fff', padding: '5px 14px', borderRadius: 4, fontSize: 11.5, fontWeight: 700, cursor: toppingSaving ? 'wait' : 'pointer', opacity: toppingSaving ? 0.7 : 1 }}>
+                {toppingSaving ? 'Đang lưu...' : editingTopping.toppingId < 0 ? 'Tạo topping' : 'Lưu topping'}
               </button>
             </div>
           </div>

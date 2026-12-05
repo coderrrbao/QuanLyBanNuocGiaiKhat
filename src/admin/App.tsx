@@ -18,6 +18,7 @@ import Customers from './views/Customers'
 import Logs from './views/Logs'
 import Import from './views/Import'
 import Recipes from './views/Recipes'
+import Ingredients from './views/Ingredients'
 import Inventory from './views/Inventory'
 import CounterInventoryAudit from './views/CounterInventoryAudit'
 import ShopTransfer from './views/ShopTransfer'
@@ -63,6 +64,7 @@ const viewLabels: Record<string, string> = {
   'warehouse-disposal': 'Hủy kho & Hao hụt',
   'import':             'Nhập kho từ NCC',
   'menu':               'Sản phẩm, Topping & Bảng giá',
+  'branch-prices':      'Bảng giá theo chi nhánh',
   'recipes':            'Công thức & Định lượng (BOM)',
   'promotions':         'Khuyến mãi & Voucher',
   'stores':             'Quản lý Cửa hàng',
@@ -76,7 +78,7 @@ const viewLabels: Record<string, string> = {
   'disposal':           'Báo hủy kho & Đổ vỡ',
   'employees':          'Nhân viên',
   'toppings':           'Topping',
-  'ingredients':        'Nguyên liệu',
+  'ingredients':        'Quản lý nguyên liệu',
   'payroll':            'Chấm công & Chấm lương',
   'alerts':             'Cảnh báo & Log thao tác',
   'schedule':           'Lịch làm việc tuần',
@@ -296,6 +298,8 @@ export default function App({ initialView = 'login' }: { initialView?: string })
     />
     if (view === 'revenue')            return <Revenue storeId={scope === 'hq' ? undefined : storeId} storeName={storeName} />
     if (view === 'recipes')            return <Recipes />
+    if (view === 'ingredients')        return <Ingredients />
+    if (view === 'branch-prices')      return <Menu storeId={storeId} storeName={storeName} initialTab="store-prices" />
     if (view === 'chain-logs')         return <Logs />
     if (view === 'chain-staff')        return <Employees />
     if (view === 'accounts')           return <Accounts />

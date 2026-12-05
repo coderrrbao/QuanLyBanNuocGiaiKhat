@@ -557,6 +557,7 @@ CREATE TABLE topping (
     topping_code VARCHAR(50) NOT NULL UNIQUE,
     topping_name VARCHAR(100) NOT NULL,
     price NUMERIC(18, 2) NOT NULL CHECK (price >= 0),
+    image_url TEXT DEFAULT NULL,
     item_type VARCHAR(20) NOT NULL CHECK (
         item_type IN ('semiProduct', 'INGREDIENT')
     ),

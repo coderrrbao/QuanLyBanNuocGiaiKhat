@@ -5,6 +5,7 @@ export type ToppingRecord = {
   toppingCode: string
   toppingName: string
   price: number | string
+  imageUrl: string | null
   itemType: 'semiProduct' | 'INGREDIENT'
   semiProductId: number | null
   ingredientId: number | null
@@ -59,6 +60,7 @@ export const topping = {
     return apiRequest<ToppingRecord>('topping', {
       method: 'POST',
       body: JSON.stringify(input),
+      notifyError: false,
     })
   },
 

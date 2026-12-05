@@ -37,6 +37,8 @@ export class Product {
   volume!: number | null;
   unit!: string;
   processing_status!: 'active' | 'hidden';
+
+  
   created_at!: Date | string;
   updated_at!: Date | string;
   deleted_at!: Date | string | null;

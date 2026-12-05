@@ -1,4 +1,4 @@
-import { BadRequestException, Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../database/database.module.js';
 import type { DatabaseClient } from '../../database/database.types.js';
 import { requireRow } from '../../database/repositories/repository.helpers.js';
@@ -9,6 +9,7 @@ const toppingSelect = `
          topping_code AS "toppingCode",
          topping_name AS "toppingName",
          price,
+         image_url AS "imageUrl",
          item_type AS "itemType",
          semi_product_id AS "semiProductId",
          ingredient_id AS "ingredientId",
@@ -24,11 +25,14 @@ export class Topping {
   topping_code!: string;
   topping_name!: string;
   price!: number | string;
+  image_url!: string | null;
   item_type!: 'semiProduct' | 'INGREDIENT';
   semi_product_id!: number | null;
   ingredient_id!: number | null;
   standard_quantity!: number | string;
   is_active!: boolean;
+
+  
   created_at!: Date | string;
   updated_at!: Date | string;
   deleted_at!: Date | string | null;
@@ -63,15 +67,17 @@ export class Topping {
   }
 
   async create(input: CreateToppingDto) {
-    const result = await this.database.query(
-      `INSERT INTO topping (
-         topping_code, topping_name, price, item_type, semi_product_id,
+    try {
+      const result = await this.database.query(
+        `INSERT INTO topping (
+         topping_code, topping_name, price, image_url, item_type, semi_product_id,
          ingredient_id, standard_quantity, is_active
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING topping_id AS "toppingId",
                  topping_code AS "toppingCode",
                  topping_name AS "toppingName",
                  price,
+                 image_url AS "imageUrl",
                  item_type AS "itemType",
                  semi_product_id AS "semiProductId",
                  ingredient_id AS "ingredientId",
@@ -83,14 +89,28 @@ export class Topping {
         input.toppingCode,
         input.name,
         input.price,
+        input.imageUrl ?? null,
         input.itemType,
         input.semiProductId ?? null,
         input.ingredientId ?? null,
         input.standardQuantity,
         input.isActive,
       ],
-    );
-    return requireRow(result.rows, 'Topping');
+      );
+      return requireRow(result.rows, 'Topping');
+    } catch (error) {
+      if (
+        typeof error === 'object'
+        && error !== null
+        && 'code' in error
+        && error.code === '23505'
+        && 'constraint' in error
+        && error.constraint === 'topping_topping_code_key'
+      ) {
+        throw new ConflictException('Mã topping đã tồn tại. Vui lòng nhập mã khác.');
+      }
+      throw error;
+    }
   }
 
   async update(code: string, input: UpdateToppingDto) {
@@ -105,6 +125,10 @@ export class Topping {
     if (input.price !== undefined) {
       fields.push(`price = $${paramIndex++}`);
       values.push(input.price);
+    }
+    if (input.imageUrl !== undefined) {
+      fields.push(`image_url = $${paramIndex++}`);
+      values.push(input.imageUrl);
     }
     if (input.standardQuantity !== undefined) {
       fields.push(`standard_quantity = $${paramIndex++}`);
@@ -162,6 +186,7 @@ export class Topping {
                   topping_code AS "toppingCode",
                   topping_name AS "toppingName",
                   price,
+                  image_url AS "imageUrl",
                   item_type AS "itemType",
                   semi_product_id AS "semiProductId",
                   ingredient_id AS "ingredientId",

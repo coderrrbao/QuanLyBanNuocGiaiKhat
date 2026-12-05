@@ -1,29 +1,38 @@
 import { apiRequest } from './client'
 
+type ResourceRequestOptions = {
+  notifyError?: boolean
+}
+
 export function createResourceApi<TRecord>(path: string) {
   const endpoint = path.replace(/^\/+|\/+$/g, '')
 
   return {
-    findAll() {
-      return apiRequest<TRecord[]>(endpoint)
+    findAll(options?: ResourceRequestOptions) {
+      return apiRequest<TRecord[]>(endpoint, options)
     },
-    findById(id: number | string) {
-      return apiRequest<TRecord>(`${endpoint}/${encodeURIComponent(String(id))}`)
+    findById(id: number | string, options?: ResourceRequestOptions) {
+      return apiRequest<TRecord>(`${endpoint}/${encodeURIComponent(String(id))}`, options)
     },
-    create(input: Partial<TRecord>) {
+    create(input: Partial<TRecord>, options?: ResourceRequestOptions) {
       return apiRequest<TRecord>(endpoint, {
+        ...options,
         method: 'POST',
         body: JSON.stringify(input),
       })
     },
-    update(id: number | string, patch: Partial<TRecord>) {
+    update(id: number | string, patch: Partial<TRecord>, options?: ResourceRequestOptions) {
       return apiRequest<TRecord>(`${endpoint}/${encodeURIComponent(String(id))}`, {
+        ...options,
         method: 'PATCH',
         body: JSON.stringify(patch),
       })
     },
-    delete(id: number | string) {
-      return apiRequest<TRecord>(`${endpoint}/${encodeURIComponent(String(id))}`, { method: 'DELETE' })
+    delete(id: number | string, options?: ResourceRequestOptions) {
+      return apiRequest<TRecord>(`${endpoint}/${encodeURIComponent(String(id))}`, {
+        ...options,
+        method: 'DELETE',
+      })
     },
   }
 }

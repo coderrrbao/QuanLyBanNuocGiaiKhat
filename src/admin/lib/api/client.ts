@@ -12,6 +12,10 @@ export class ApiError extends Error {
   }
 }
 
+type ApiRequestOptions = RequestInit & {
+  notifyError?: boolean
+}
+
 function notifyBackendError(message: string, data: unknown) {
   if (typeof window === 'undefined') return
   window.dispatchEvent(new CustomEvent('app:api-error', {
@@ -50,9 +54,10 @@ function getErrorMessage(data: unknown, fallback: string) {
   return fallback
 }
 
-export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function apiRequest<T>(path: string, init: ApiRequestOptions = {}): Promise<T> {
+  const { notifyError = true, ...requestInit } = init
   const endpoint = path.replace(/^\/+/, '')
-  const headers = new Headers(init.headers)
+  const headers = new Headers(requestInit.headers)
   headers.set('Accept', 'application/json')
 
   if (typeof window !== 'undefined' && !headers.has('Authorization')) {
@@ -60,20 +65,20 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
     if (token) headers.set('Authorization', `Bearer ${token}`)
   }
 
-  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+  if (typeof requestInit.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
 
   let response: Response
   try {
     response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/${endpoint}`, {
-      ...init,
+      ...requestInit,
       headers,
-      cache: init.cache ?? 'no-store',
+      cache: requestInit.cache ?? 'no-store',
     })
   } catch {
     const message = 'Không thể kết nối máy chủ. Vui lòng kiểm tra API đang chạy và thử lại.'
-    notifyBackendError(message, null)
+    if (notifyError) notifyBackendError(message, null)
     throw new ApiError(message, 0, null)
   }
   const responseText = await response.text()
@@ -86,7 +91,7 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
 
   if (!response.ok) {
     const message = getErrorMessage(data, response.statusText || 'Yêu cầu API thất bại.')
-    notifyBackendError(message, data)
+    if (notifyError) notifyBackendError(message, data)
     throw new ApiError(message, response.status, data)
   }
 

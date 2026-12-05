@@ -698,7 +698,6 @@ export default function HQDashboard({ onNav, onSelectStore }: Props) {
         </div>
       </div>
 
-      {/* Modal Bảng xếp hạng đồ uống */}
       {showAllProducts && (
         <div
           style={{ position: 'fixed', inset: 0, background: 'rgba(0, 0, 0, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: 16 }}

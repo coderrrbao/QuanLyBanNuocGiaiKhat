@@ -29,7 +29,15 @@ type CustomerRow = {
   fullName: string | null
   gender: CustomerRecord['gender']
   totalSpent: number | string
+  orders: number | string
+  lastVisit: string | null
   tierId: number | null
+}
+
+function formatLastVisit(value: string | null) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN').format(date)
 }
 
 function mapCustomer(row: CustomerRow): CustomerRecord {
@@ -41,8 +49,8 @@ function mapCustomer(row: CustomerRow): CustomerRecord {
     gender: row.gender,
     tierId: row.tierId,
     totalSpent: Number(row.totalSpent ?? 0),
-    orders: 0,
-    lastVisit: '—',
+    orders: Number(row.orders ?? 0),
+    lastVisit: formatLastVisit(row.lastVisit),
     type: row.tierId === null ? 'Regular' : 'VIP',
   }
 }

@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import { DATABASE } from '../../database/database.module.js';
 import type { DatabaseClient } from '../../database/database.types.js';
 import { requireRow } from '../../database/repositories/repository.helpers.js';
@@ -13,6 +13,15 @@ const membershipTierSelect = `
          created_at AS "createdAt",
          updated_at AS "updatedAt"
     FROM membership_tier`;
+
+function isTierCodeUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object'
+    && error !== null
+    && 'code' in error
+    && error.code === '23505'
+    && 'constraint' in error
+    && error.constraint === 'membership_tier_tier_code_key';
+}
 
 @Injectable()
 export class MembershipTier {
@@ -55,25 +64,32 @@ export class MembershipTier {
   }
 
   async create(input: CreateMembershipTierDto) {
-    const result = await this.database.query(
-      `INSERT INTO membership_tier (
-         tier_code, tier_name, discount_percentage, min_spending_required
-       ) VALUES ($1, $2, $3, $4)
-       RETURNING tier_id AS "tierId",
-                 tier_code AS "tierCode",
-                 tier_name AS "tierName",
-                 discount_percentage AS "discountPercentage",
-                 min_spending_required AS "minSpendingRequired",
-                 created_at AS "createdAt",
-                 updated_at AS "updatedAt"`,
-      [
-        input.tierCode,
-        input.name,
-        input.discountPercentage,
-        input.minSpendingRequired,
-      ],
-    );
-    return requireRow(result.rows, 'Membership tier');
+    try {
+      const result = await this.database.query(
+        `INSERT INTO membership_tier (
+           tier_code, tier_name, discount_percentage, min_spending_required
+         ) VALUES ($1, $2, $3, $4)
+         RETURNING tier_id AS "tierId",
+                   tier_code AS "tierCode",
+                   tier_name AS "tierName",
+                   discount_percentage AS "discountPercentage",
+                   min_spending_required AS "minSpendingRequired",
+                   created_at AS "createdAt",
+                   updated_at AS "updatedAt"`,
+        [
+          input.tierCode,
+          input.name,
+          input.discountPercentage,
+          input.minSpendingRequired,
+        ],
+      );
+      return requireRow(result.rows, 'Membership tier');
+    } catch (error) {
+      if (isTierCodeUniqueViolation(error)) {
+        throw new ConflictException('Mã hạng thành viên đã tồn tại. Vui lòng nhập mã khác.');
+      }
+      throw error;
+    }
   }
 
   async update(code: string, input: UpdateMembershipTierDto) {

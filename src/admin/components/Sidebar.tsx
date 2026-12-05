@@ -15,6 +15,7 @@ const hqSections: { label: string; emoji: string; items: NavItem[] }[] = [
       { id: 'operating-expenses', label: 'Chi phí vận hành', icon: '₫' },
       { id: 'hq-monitor',   label: 'Giám sát vận hành',       icon: '◉', badge: 4 },
       { id: 'alerts',       label: 'Cảnh báo & Rủi ro',       icon: '⚑' },
+      { id: 'chain-logs',   label: 'Nhật ký thao tác',        icon: '▤' },
       { id: 'chain-staff',  label: 'Quản trị nhân sự chuỗi',  icon: '◎' },
       { id: 'accounts',     label: 'Quản lý tài khoản',       icon: '👤' },
     ],
@@ -35,7 +36,9 @@ const hqSections: { label: string; emoji: string; items: NavItem[] }[] = [
     emoji: '⚙️',
     items: [
       { id: 'menu',         label: 'Sản phẩm & Menu chuẩn',    icon: '☰' },
+      { id: 'branch-prices', label: 'Bảng giá theo chi nhánh', icon: '🏷️' },
       { id: 'recipes',      label: 'Công thức & Định lượng',   icon: '📋' },
+      { id: 'ingredients',  label: 'Quản lý nguyên liệu',      icon: '🧪' },
       { id: 'promotions',   label: 'Khuyến mãi & Voucher',     icon: '🎁' },
       { id: 'stores',       label: 'Quản lý cửa hàng',         icon: '🏪' },
       { id: 'suppliers',    label: 'Nhà cung cấp',             icon: '⊟' },

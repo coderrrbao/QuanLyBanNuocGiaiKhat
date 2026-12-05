@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import NumericInput from '../components/NumericInput'
 import { customer, membershipTier } from '../lib/api'
+import { ApiError } from '../lib/api/client'
 import type { CustomerRecord } from '../lib/api/customer'
 import type { MembershipTier } from '../lib/api/membershipTier'
 
@@ -18,7 +19,49 @@ type TierForm = {
   minSpendingRequired: string
 }
 
-function fmt(n: number) { return n.toLocaleString('vi-VN') + '₫' }
+type CustomerValidationErrors = Partial<Record<'name' | 'phone', string>>
+type TierValidationErrors = Partial<Record<'tierCode' | 'tierName' | 'discountPercentage' | 'minSpendingRequired', string>>
+
+function validateCustomerName(value: string) {
+  return value.trim() ? '' : 'Vui lòng nhập họ và tên khách hàng.'
+}
+
+function validateCustomerPhone(value: string) {
+  return /^0[35789]\d{8}$/.test(value.trim())
+    ? ''
+    : 'Số điện thoại phải gồm 10 chữ số và bắt đầu bằng đầu số hợp lệ.'
+}
+
+function validateTierCode(value: string, tiers: MembershipTier[], editingTierCode: string | null) {
+  const code = value.trim().toUpperCase()
+  if (!editingTierCode && !code) return 'Vui lòng nhập mã hạng.'
+  if (!editingTierCode && tiers.some(tier => tier.tierCode.toUpperCase() === code)) {
+    return 'Mã hạng thành viên đã tồn tại.'
+  }
+  return ''
+}
+
+function validateTierName(value: string) {
+  return value.trim().length >= 2 ? '' : 'Tên hạng phải có ít nhất 2 ký tự.'
+}
+
+function validateTierDiscount(value: string) {
+  const discount = Number(value)
+  return value.trim() && Number.isInteger(discount) && discount >= 0 && discount <= 100
+    ? ''
+    : 'Chiết khấu phải là số nguyên từ 0 đến 100%.'
+}
+
+function validateTierSpending(value: string) {
+  const spending = Number(value)
+  return value.trim() && Number.isFinite(spending) && spending >= 0
+    ? ''
+    : 'Mức chi tiêu tối thiểu phải là số lớn hơn hoặc bằng 0.'
+}
+
+function fmt(n: number) {
+  return new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n)
+}
 
 export default function Customers() {
   const [customers, setCustomers] = useState<CustomerRecord[]>([])
@@ -26,6 +69,10 @@ export default function Customers() {
   const [search, setSearch] = useState('')
   const [error, setError] = useState('')
   const [tierError, setTierError] = useState('')
+  const [customerFormError, setCustomerFormError] = useState('')
+  const [tierFormError, setTierFormError] = useState('')
+  const [customerValidationErrors, setCustomerValidationErrors] = useState<CustomerValidationErrors>({})
+  const [tierValidationErrors, setTierValidationErrors] = useState<TierValidationErrors>({})
   const [loading, setLoading] = useState(true)
   const [tiersLoading, setTiersLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -84,6 +131,8 @@ export default function Customers() {
   const openCreate = () => {
     setEditingPhone(null)
     setForm({ name: '', phone: '', gender: null, tierId: '' })
+    setCustomerFormError('')
+    setCustomerValidationErrors({})
     setIsFormOpen(true)
   }
 
@@ -95,26 +144,31 @@ export default function Customers() {
       gender: record.gender,
       tierId: record.tierId === null ? '' : String(record.tierId),
     })
+    setCustomerFormError('')
+    setCustomerValidationErrors({})
     setIsFormOpen(true)
   }
 
   const closeForm = () => {
     setEditingPhone(null)
+    setCustomerFormError('')
+    setCustomerValidationErrors({})
     setIsFormOpen(false)
   }
 
   const saveCustomer = async () => {
-    if (!form.name.trim() || !form.phone.trim()) {
-      setError('Vui lòng nhập họ tên và số điện thoại khách hàng.')
-      return
-    }
-    if (!/^0[35789]\d{8}$/.test(form.phone.trim())) {
-      setError('Số điện thoại phải gồm 10 chữ số và bắt đầu bằng đầu số hợp lệ.')
+    const validationErrors: CustomerValidationErrors = {}
+    const nameError = validateCustomerName(form.name)
+    const phoneError = validateCustomerPhone(form.phone)
+    if (nameError) validationErrors.name = nameError
+    if (phoneError) validationErrors.phone = phoneError
+    setCustomerValidationErrors(validationErrors)
+    setCustomerFormError('')
+    if (Object.keys(validationErrors).length > 0) {
       return
     }
 
     setSaving(true)
-    setError('')
     try {
       const input = {
         name: form.name.trim(),
@@ -130,7 +184,7 @@ export default function Customers() {
         : [saved, ...previous])
       closeForm()
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Không lưu được khách hàng.')
+      setCustomerFormError(reason instanceof Error ? reason.message : 'Không lưu được khách hàng.')
     } finally {
       setSaving(false)
     }
@@ -150,6 +204,8 @@ export default function Customers() {
   const openCreateTier = () => {
     setEditingTierCode(null)
     setTierForm({ tierCode: '', tierName: '', discountPercentage: '0', minSpendingRequired: '0' })
+    setTierFormError('')
+    setTierValidationErrors({})
     setIsTierFormOpen(true)
   }
 
@@ -161,11 +217,15 @@ export default function Customers() {
       discountPercentage: String(record.discountPercentage),
       minSpendingRequired: String(record.minSpendingRequired),
     })
+    setTierFormError('')
+    setTierValidationErrors({})
     setIsTierFormOpen(true)
   }
 
   const closeTierForm = () => {
     setEditingTierCode(null)
+    setTierFormError('')
+    setTierValidationErrors({})
     setIsTierFormOpen(false)
   }
 
@@ -175,21 +235,22 @@ export default function Customers() {
     const discountPercentage = Number(tierForm.discountPercentage)
     const minSpendingRequired = Number(tierForm.minSpendingRequired)
 
-    if ((!editingTierCode && !tierCode) || tierName.length < 2) {
-      setTierError('Vui lòng nhập mã hạng và tên hạng (ít nhất 2 ký tự).')
-      return
-    }
-    if (!Number.isInteger(discountPercentage) || discountPercentage < 0 || discountPercentage > 100) {
-      setTierError('Chiết khấu phải là số nguyên từ 0 đến 100%.')
-      return
-    }
-    if (!Number.isFinite(minSpendingRequired) || minSpendingRequired < 0) {
-      setTierError('Mức chi tiêu tối thiểu phải lớn hơn hoặc bằng 0.')
+    const validationErrors: TierValidationErrors = {}
+    const tierCodeError = validateTierCode(tierForm.tierCode, tiers, editingTierCode)
+    const tierNameError = validateTierName(tierName)
+    const discountError = validateTierDiscount(tierForm.discountPercentage)
+    const spendingError = validateTierSpending(tierForm.minSpendingRequired)
+    if (tierCodeError) validationErrors.tierCode = tierCodeError
+    if (tierNameError) validationErrors.tierName = tierNameError
+    if (discountError) validationErrors.discountPercentage = discountError
+    if (spendingError) validationErrors.minSpendingRequired = spendingError
+    setTierValidationErrors(validationErrors)
+    setTierFormError('')
+    if (Object.keys(validationErrors).length > 0) {
       return
     }
 
     setSaving(true)
-    setTierError('')
     try {
       const saved = editingTierCode
         ? await membershipTier.update(editingTierCode, {
@@ -208,7 +269,11 @@ export default function Customers() {
         : [...previous, saved].sort((a, b) => a.tierId - b.tierId))
       closeTierForm()
     } catch (reason) {
-      setTierError(reason instanceof Error ? reason.message : 'Không lưu được hạng thành viên.')
+      if (!editingTierCode && reason instanceof ApiError && reason.status === 409) {
+        setTierValidationErrors(previous => ({ ...previous, tierCode: reason.message }))
+      } else {
+        setTierFormError(reason instanceof Error ? reason.message : 'Không lưu được hạng thành viên.')
+      }
     } finally {
       setSaving(false)
     }
@@ -225,190 +290,518 @@ export default function Customers() {
     }
   }
 
+  const totalSpentAll = customers.reduce((acc, curr) => acc + (curr.totalSpent || 0), 0)
+
   return (
-    <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: 980 }}>
-      <div className="section-header">
+    <div style={{ padding: 'clamp(16px, 2.5vw, 32px)', width: '100%', boxSizing: 'border-box', fontFamily: 'system-ui, -apple-system, sans-serif', color: '#1e293b' }}>
+
+      {/* Header Section */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
-          <h1 style={{ fontSize: 22, fontWeight: 700, margin: 0 }}>
-            {activeTab === 'customers' ? 'Khách hàng' : 'Hạng thành viên'}
+          <h1 style={{ fontSize: 24, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+            Quản lý Khách hàng & Phân hạng
           </h1>
-          <p style={{ fontSize: 13, color: '#9ca3af', margin: '2px 0 0' }}>
-            {activeTab === 'customers' ? 'Danh sách khách hàng và phân hạng thành viên' : 'Thiết lập chiết khấu và mức chi tiêu cho từng hạng'}
+          <p style={{ fontSize: 14, color: '#64748b', margin: '4px 0 0' }}>
+            Theo dõi thông tin tích lũy chi tiêu và chính sách ưu đãi thành viên
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
           {activeTab === 'customers' ? (
             <>
-              <input
-                type="search"
-                placeholder="Tìm theo tên, SĐT..."
-                value={search}
-                onChange={event => setSearch(event.target.value)}
-                style={{ width: 220 }}
-              />
-              <button onClick={openCreate} style={{ border: 0, borderRadius: 6, padding: '8px 12px', background: '#0ea5a0', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
-                + Thêm khách
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="search"
+                  placeholder="Tìm tên, số điện thoại..."
+                  value={search}
+                  onChange={event => setSearch(event.target.value)}
+                  style={{
+                    width: 240,
+                    padding: '9px 12px 9px 36px',
+                    borderRadius: 8,
+                    border: '1px solid #cbd5e1',
+                    fontSize: 14,
+                    outline: 'none',
+                    backgroundColor: '#fff',
+                  }}
+                />
+                <svg style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', width: 18, height: 18, stroke: '#94a3b8', fill: 'none' }} viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+              </div>
+              <button
+                onClick={openCreate}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  border: 0,
+                  borderRadius: 8,
+                  padding: '9px 16px',
+                  background: '#0d9488',
+                  color: '#fff',
+                  fontWeight: 600,
+                  fontSize: 14,
+                  cursor: 'pointer',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+                }}
+              >
+                <span>+</span> Thêm khách hàng
               </button>
             </>
           ) : (
-            <button onClick={openCreateTier} style={{ border: 0, borderRadius: 6, padding: '8px 12px', background: '#0ea5a0', color: '#fff', fontWeight: 700, cursor: 'pointer' }}>
-              + Thêm hạng
+            <button
+              onClick={openCreateTier}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                border: 0,
+                borderRadius: 8,
+                padding: '9px 16px',
+                background: '#0d9488',
+                color: '#fff',
+                fontWeight: 600,
+                fontSize: 14,
+                cursor: 'pointer',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
+              }}
+            >
+              <span>+</span> Thêm hạng mới
             </button>
           )}
         </div>
       </div>
 
-      <div role="tablist" aria-label="Quản lý khách hàng" style={{ display: 'flex', gap: 8, borderBottom: '1px solid #e5e7eb', margin: '18px 0 14px' }}>
+      {/* Stats Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16, marginBottom: 24 }}>
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+          <span style={{ fontSize: 13, color: '#64748b', fontWeight: 500 }}>Tổng khách hàng</span>
+          <div style={{ fontSize: 22, fontWeight: 700, color: '#0f172a', marginTop: 4 }}>{customers.length}</div>
+        </div>
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+          <span style={{ fontSize: 13, color: '#64748b', fontWeight: 500 }}>Tổng doanh thu tích lũy</span>
+          <div style={{ fontSize: 22, fontWeight: 700, color: '#0d9488', marginTop: 4 }}>{fmt(totalSpentAll)}</div>
+        </div>
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
+          <span style={{ fontSize: 13, color: '#64748b', fontWeight: 500 }}>Số hạng thành viên</span>
+          <div style={{ fontSize: 22, fontWeight: 700, color: '#0f172a', marginTop: 4 }}>{tiers.length}</div>
+        </div>
+      </div>
+
+      {/* Tabs Header */}
+      <div style={{ borderBottom: '1px solid #e2e8f0', marginBottom: 20, display: 'flex', gap: 24 }}>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'customers'}
           onClick={() => setActiveTab('customers')}
-          style={{ padding: '9px 14px', border: 0, borderBottom: `2px solid ${activeTab === 'customers' ? '#0ea5a0' : 'transparent'}`, background: 'transparent', color: activeTab === 'customers' ? '#0f766e' : '#6b7280', fontWeight: 700, cursor: 'pointer' }}
+          style={{
+            padding: '10px 4px',
+            border: 0,
+            borderBottom: `2px solid ${activeTab === 'customers' ? '#0d9488' : 'transparent'}`,
+            background: 'transparent',
+            color: activeTab === 'customers' ? '#0d9488' : '#64748b',
+            fontWeight: activeTab === 'customers' ? 600 : 500,
+            fontSize: 15,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
         >
-          Khách hàng
+          Danh sách khách hàng ({customers.length})
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'tiers'}
           onClick={() => setActiveTab('tiers')}
-          style={{ padding: '9px 14px', border: 0, borderBottom: `2px solid ${activeTab === 'tiers' ? '#0ea5a0' : 'transparent'}`, background: 'transparent', color: activeTab === 'tiers' ? '#0f766e' : '#6b7280', fontWeight: 700, cursor: 'pointer' }}
+          style={{
+            padding: '10px 4px',
+            border: 0,
+            borderBottom: `2px solid ${activeTab === 'tiers' ? '#0d9488' : 'transparent'}`,
+            background: 'transparent',
+            color: activeTab === 'tiers' ? '#0d9488' : '#64748b',
+            fontWeight: activeTab === 'tiers' ? 600 : 500,
+            fontSize: 15,
+            cursor: 'pointer',
+            transition: 'all 0.15s ease',
+          }}
         >
-          Hạng thành viên
+          Cấu hình hạng ({tiers.length})
         </button>
       </div>
 
-      {error && <p role="alert" style={{ color: '#dc2626', margin: '12px 0' }}>{error}</p>}
+      {/* Error Messages */}
+      {error && (
+        <div style={{ padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, color: '#dc2626', fontSize: 14, marginBottom: 16 }}>
+          {error}
+        </div>
+      )}
       {tierError && (
-        <p role="alert" style={{ color: '#dc2626', margin: '12px 0' }}>
-          {tierError}{tiers.length === 0 && tiersLoading === false ? (
-            <button type="button" onClick={() => setTierReloadKey(value => value + 1)} style={{ marginLeft: 8 }}>Tải lại hạng</button>
-          ) : null}
-        </p>
+        <div style={{ padding: '12px 16px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, color: '#dc2626', fontSize: 14, marginBottom: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          <span>{tierError}</span>
+          {tiers.length === 0 && !tiersLoading && (
+            <button type="button" onClick={() => setTierReloadKey(v => v + 1)} style={{ background: '#dc2626', color: '#fff', border: 0, borderRadius: 6, padding: '4px 10px', fontSize: 12, cursor: 'pointer' }}>
+              Thử lại
+            </button>
+          )}
+        </div>
       )}
-      {activeTab === 'customers' ? <div className="card-scroll">
-        <table style={{ minWidth: 720 }}>
-          <thead>
-            <tr>
-              <th>Khách hàng</th>
-              <th>Số điện thoại</th>
-              <th>Số đơn</th>
-              <th>Tổng chi tiêu</th>
-              <th>TB/đơn</th>
-              <th>Lần cuối ghé</th>
-              <th>Phân loại</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-          <tbody>
-            {customers.map(c => (
-              <tr key={c.id}>
-                <td style={{ fontWeight: 500, color: '#0f1117' }}>{c.name}</td>
-                <td className="mono" style={{ fontSize: 12 }}>{c.phone}</td>
-                <td className="mono">{c.orders}</td>
-                <td className="mono" style={{ fontWeight: 600 }}>{fmt(c.totalSpent)}</td>
-                <td className="mono" style={{ color: '#6b7280' }}>{fmt(c.orders ? Math.round(c.totalSpent / c.orders) : 0)}</td>
-                <td className="mono" style={{ fontSize: 12, color: '#6b7280' }}>{c.lastVisit}</td>
-                <td>
-                  <span className={`badge ${c.tierId !== null ? 'badge-teal' : 'badge-gray'}`}>
-                    {tiers.find(tier => tier.tierId === c.tierId)?.tierName ?? (c.tierId === null ? 'Chưa xếp hạng' : 'Hạng không còn hoạt động')}
-                  </span>
-                </td>
-                <td style={{ whiteSpace: 'nowrap' }}>
-                  <button onClick={() => openEdit(c)} style={{ marginRight: 6 }}>Sửa</button>
-                  <button onClick={() => void deleteCustomer(c)}>Xóa</button>
-                </td>
-              </tr>
-            ))}
-            {loading && <tr><td colSpan={8} style={{ padding: 20, textAlign: 'center' }}>Đang tải...</td></tr>}
-            {!loading && customers.length === 0 && <tr><td colSpan={8} style={{ padding: 20, textAlign: 'center' }}>Không có khách hàng.</td></tr>}
-          </tbody>
-        </table>
-      </div> : (
-        <div className="card-scroll">
-          <table style={{ minWidth: 620 }}>
-            <thead>
-              <tr>
-                <th>Mã hạng</th>
-                <th>Tên hạng</th>
-                <th>Chiết khấu</th>
-                <th>Chi tiêu tối thiểu</th>
-                <th>Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {tiers.map(tier => (
-                <tr key={tier.tierId}>
-                  <td className="mono">{tier.tierCode}</td>
-                  <td style={{ fontWeight: 600, color: '#0f1117' }}>{tier.tierName}</td>
-                  <td className="mono">{Number(tier.discountPercentage)}%</td>
-                  <td className="mono">{fmt(Number(tier.minSpendingRequired))}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>
-                    <button type="button" onClick={() => openEditTier(tier)} style={{ marginRight: 6 }}>Sửa</button>
-                    <button type="button" onClick={() => void deleteTier(tier)}>Ngừng dùng</button>
-                  </td>
+
+      {/* Data Tables */}
+      <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.02)', overflow: 'hidden' }}>
+        {activeTab === 'customers' ? (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+              <thead>
+                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Khách hàng</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Số điện thoại</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'center' }}>Số đơn</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Tổng chi tiêu</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Trung bình/đơn</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Lần cuối ghé</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Phân hạng</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Thao tác</th>
                 </tr>
-              ))}
-              {tiersLoading && <tr><td colSpan={5} style={{ padding: 20, textAlign: 'center' }}>Đang tải hạng thành viên...</td></tr>}
-              {!tiersLoading && tiers.length === 0 && <tr><td colSpan={5} style={{ padding: 20, textAlign: 'center' }}>Chưa có hạng thành viên.</td></tr>}
-            </tbody>
-          </table>
+              </thead>
+              <tbody style={{ background: '#fff' }}>
+                {customers.map(c => {
+                  const currentTier = tiers.find(tier => tier.tierId === c.tierId)
+                  return (
+                    <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}>
+                      <td style={{ padding: '14px 16px', fontWeight: 600, color: '#0f172a' }}>{c.name}</td>
+                      <td style={{ padding: '14px 16px', fontFamily: 'monospace', color: '#334155' }}>{c.phone}</td>
+                      <td style={{ padding: '14px 16px', textAlign: 'center', fontWeight: 500 }}>{c.orders}</td>
+                      <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 600, color: '#0f172a' }}>{fmt(c.totalSpent)}</td>
+                      <td style={{ padding: '14px 16px', textAlign: 'right', color: '#64748b' }}>
+                        {fmt(c.orders ? Math.round(c.totalSpent / c.orders) : 0)}
+                      </td>
+                      <td style={{ padding: '14px 16px', color: '#64748b', fontSize: 13 }}>{c.lastVisit}</td>
+                      <td style={{ padding: '14px 16px' }}>
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '2px 10px',
+                          borderRadius: 9999,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          backgroundColor: c.tierId !== null ? '#ccfbf1' : '#f1f5f9',
+                          color: c.tierId !== null ? '#0f766e' : '#64748b',
+                        }}>
+                          {currentTier?.tierName ?? (c.tierId === null ? 'Chưa xếp hạng' : 'Hạng ngưng dùng')}
+                        </span>
+                      </td>
+                      <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        <button
+                          onClick={() => openEdit(c)}
+                          style={{ border: 0, background: 'transparent', color: '#2563eb', fontWeight: 500, cursor: 'pointer', marginRight: 12, fontSize: 13 }}
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          onClick={() => void deleteCustomer(c)}
+                          style={{ border: 0, background: 'transparent', color: '#ef4444', fontWeight: 500, cursor: 'pointer', fontSize: 13 }}
+                        >
+                          Xóa
+                        </button>
+                      </td>
+                    </tr>
+                  )
+                })}
+                {loading && (
+                  <tr>
+                    <td colSpan={8} style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+                      Đang tải danh sách khách hàng...
+                    </td>
+                  </tr>
+                )}
+                {!loading && customers.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+                      Không tìm thấy khách hàng nào.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 14 }}>
+              <thead>
+                <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: 13, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Mã hạng</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Tên hạng thành viên</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'center' }}>Mức chiết khấu</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Chi tiêu tối thiểu</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody style={{ background: '#fff' }}>
+                {tiers.map(tier => (
+                  <tr key={tier.tierId} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background-color 0.15s ease' }}>
+                    <td style={{ padding: '14px 16px', fontFamily: 'monospace', fontWeight: 600, color: '#334155' }}>
+                      <span style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: 4 }}>{tier.tierCode}</span>
+                    </td>
+                    <td style={{ padding: '14px 16px', fontWeight: 600, color: '#0f172a' }}>{tier.tierName}</td>
+                    <td style={{ padding: '14px 16px', textAlign: 'center' }}>
+                      <span style={{ fontWeight: 600, color: '#0d9488', background: '#f0fdf4', border: '1px solid #bbf7d0', padding: '2px 8px', borderRadius: 6 }}>
+                        {Number(tier.discountPercentage)}%
+                      </span>
+                    </td>
+                    <td style={{ padding: '14px 16px', textAlign: 'right', fontWeight: 600, color: '#0f172a' }}>
+                      {fmt(Number(tier.minSpendingRequired))}
+                    </td>
+                    <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => openEditTier(tier)}
+                        style={{ border: 0, background: 'transparent', color: '#2563eb', fontWeight: 500, cursor: 'pointer', marginRight: 12, fontSize: 13 }}
+                      >
+                        Sửa
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void deleteTier(tier)}
+                        style={{ border: 0, background: 'transparent', color: '#ef4444', fontWeight: 500, cursor: 'pointer', fontSize: 13 }}
+                      >
+                        Ngừng dùng
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {tiersLoading && (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+                      Đang tải cấu hình hạng...
+                    </td>
+                  </tr>
+                )}
+                {!tiersLoading && tiers.length === 0 && (
+                  <tr>
+                    <td colSpan={5} style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
+                      Chưa có hạng thành viên nào được thiết lập.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Customer Modal */}
+      {isFormOpen && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.5)', backdropFilter: 'blur(4px)', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 16, boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)', overflow: 'hidden' }}>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9' }}>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+                {editingPhone ? 'Cập nhật thông tin khách hàng' : 'Thêm khách hàng mới'}
+              </h2>
+            </div>
+            <div style={{ padding: 24 }}>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Họ và tên *</label>
+                <input
+                  value={form.name}
+                  onChange={event => {
+                    const name = event.target.value
+                    setForm(previous => ({ ...previous, name }))
+                    setCustomerValidationErrors(previous => ({ ...previous, name: validateCustomerName(name) || undefined }))
+                    setCustomerFormError('')
+                  }}
+                  placeholder="Nhập họ và tên..."
+                  aria-invalid={Boolean(customerValidationErrors.name)}
+                  aria-describedby={customerValidationErrors.name ? 'customer-name-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${customerValidationErrors.name ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box' }}
+                />
+                {customerValidationErrors.name && <p id="customer-name-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{customerValidationErrors.name}</p>}
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Số điện thoại *</label>
+                <input
+                  value={form.phone}
+                  disabled={editingPhone !== null}
+                  onChange={event => {
+                    const phone = event.target.value
+                    setForm(previous => ({ ...previous, phone }))
+                    setCustomerValidationErrors(previous => ({ ...previous, phone: validateCustomerPhone(phone) || undefined }))
+                    setCustomerFormError('')
+                  }}
+                  placeholder="Ví dụ: 0912345678"
+                  aria-invalid={Boolean(customerValidationErrors.phone)}
+                  aria-describedby={customerValidationErrors.phone ? 'customer-phone-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${customerValidationErrors.phone ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box', backgroundColor: editingPhone ? '#f8fafc' : '#fff' }}
+                />
+                {customerValidationErrors.phone && <p id="customer-phone-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{customerValidationErrors.phone}</p>}
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Giới tính</label>
+                <select
+                  value={form.gender ?? ''}
+                  onChange={event => setForm(previous => ({ ...previous, gender: event.target.value ? event.target.value as CustomerRecord['gender'] : null }))}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, outline: 'none', boxSizing: 'border-box', backgroundColor: '#fff' }}
+                >
+                  <option value="">Chưa cập nhật</option>
+                  <option value="male">Nam</option>
+                  <option value="female">Nữ</option>
+                  <option value="other">Khác</option>
+                </select>
+              </div>
+              <div style={{ marginBottom: 24 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Hạng thành viên</label>
+                <select
+                  value={form.tierId}
+                  onChange={event => setForm(previous => ({ ...previous, tierId: event.target.value }))}
+                  disabled={tiersLoading || Boolean(tierError)}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14, outline: 'none', boxSizing: 'border-box', backgroundColor: '#fff' }}
+                >
+                  <option value="">Chưa xếp hạng</option>
+                  {tiers.map(tier => (
+                    <option key={tier.tierId} value={tier.tierId}>
+                      {tier.tierName} (Giảm {Number(tier.discountPercentage)}%)
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {customerFormError && <p role="alert" style={{ margin: '0 0 16px', color: '#dc2626', fontSize: 13 }}>{customerFormError}</p>}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
+                <button
+                  onClick={closeForm}
+                  style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '9px 16px', background: '#fff', color: '#475569', fontWeight: 600, cursor: 'pointer', fontSize: 14 }}
+                >
+                  Hủy
+                </button>
+                <button
+                  disabled={saving}
+                  onClick={() => void saveCustomer()}
+                  style={{ border: 0, borderRadius: 8, padding: '9px 16px', background: '#0d9488', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: 14, opacity: saving ? 0.7 : 1 }}
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu khách hàng'}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {isFormOpen ? (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.45)', padding: 16 }}>
-          <div style={{ width: 'min(420px, 100%)', background: '#fff', borderRadius: 10, padding: 20 }}>
-            <h2 style={{ margin: '0 0 16px', fontSize: 17 }}>{editingPhone ? 'Sửa khách hàng' : 'Thêm khách hàng'}</h2>
-            <label style={{ display: 'block', marginBottom: 12 }}>Họ tên
-              <input value={form.name} onChange={event => setForm(previous => ({ ...previous, name: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <label style={{ display: 'block', marginBottom: 12 }}>Số điện thoại
-              <input value={form.phone} disabled={editingPhone !== null} onChange={event => setForm(previous => ({ ...previous, phone: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <label style={{ display: 'block', marginBottom: 12 }}>Giới tính
-              <select value={form.gender ?? ''} onChange={event => setForm(previous => ({ ...previous, gender: event.target.value ? event.target.value as CustomerRecord['gender'] : null }))} style={{ display: 'block', width: '100%', marginTop: 5 }}>
-                <option value="">Chưa cập nhật</option><option value="male">Nam</option><option value="female">Nữ</option><option value="other">Khác</option>
-              </select>
-            </label>
-            <label style={{ display: 'block', marginBottom: 16 }}>Hạng thành viên
-              <select value={form.tierId} onChange={event => setForm(previous => ({ ...previous, tierId: event.target.value }))} disabled={tiersLoading || Boolean(tierError)} style={{ display: 'block', width: '100%', marginTop: 5 }}>
-                <option value="">Chưa xếp hạng</option>
-                {tiers.map(tier => <option key={tier.tierId} value={tier.tierId}>{tier.tierName} · {Number(tier.discountPercentage)}%</option>)}
-              </select>
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button onClick={closeForm}>Hủy</button>
-              <button disabled={saving} onClick={() => void saveCustomer()}>{saving ? 'Đang lưu...' : 'Lưu'}</button>
+      {/* Membership Tier Modal */}
+      {isTierFormOpen && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15, 23, 42, 0.5)', backdropFilter: 'blur(4px)', padding: 16 }}>
+          <div style={{ width: '100%', maxWidth: 440, background: '#fff', borderRadius: 16, boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1)', overflow: 'hidden' }}>
+            <div style={{ padding: '20px 24px', borderBottom: '1px solid #f1f5f9' }}>
+              <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#0f172a' }}>
+                {editingTierCode ? 'Cập nhật hạng thành viên' : 'Thêm hạng thành viên mới'}
+              </h2>
             </div>
-          </div>
-        </div>
-      ) : null}
+            <div style={{ padding: 24 }}>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Mã hạng *</label>
+                <input
+                  value={tierForm.tierCode}
+                  disabled={editingTierCode !== null}
+                  onChange={event => {
+                    const tierCode = event.target.value
+                    setTierForm(previous => ({ ...previous, tierCode }))
+                    setTierValidationErrors(previous => ({
+                      ...previous,
+                      tierCode: validateTierCode(tierCode, tiers, editingTierCode) || undefined,
+                    }))
+                    setTierFormError('')
+                  }}
+                  maxLength={50}
+                  placeholder="Ví dụ: VIP, PLATINUM..."
+                  aria-invalid={Boolean(tierValidationErrors.tierCode)}
+                  aria-describedby={tierValidationErrors.tierCode ? 'tier-code-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${tierValidationErrors.tierCode ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box', backgroundColor: editingTierCode ? '#f8fafc' : '#fff' }}
+                />
+                {tierValidationErrors.tierCode && <p id="tier-code-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{tierValidationErrors.tierCode}</p>}
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Tên hạng *</label>
+                <input
+                  value={tierForm.tierName}
+                  onChange={event => {
+                    const tierName = event.target.value
+                    setTierForm(previous => ({ ...previous, tierName }))
+                    setTierValidationErrors(previous => ({ ...previous, tierName: validateTierName(tierName) || undefined }))
+                    setTierFormError('')
+                  }}
+                  maxLength={100}
+                  placeholder="Ví dụ: Thành viên Thân Thiết"
+                  aria-invalid={Boolean(tierValidationErrors.tierName)}
+                  aria-describedby={tierValidationErrors.tierName ? 'tier-name-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${tierValidationErrors.tierName ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box' }}
+                />
+                {tierValidationErrors.tierName && <p id="tier-name-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{tierValidationErrors.tierName}</p>}
+              </div>
+              <div style={{ marginBottom: 16 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Chiết khấu (%) *</label>
+                <NumericInput
+                  min="0"
+                  max="100"
+                  value={tierForm.discountPercentage}
+                  onChange={event => {
+                    const discountPercentage = event.target.value
+                    setTierForm(previous => ({ ...previous, discountPercentage }))
+                    setTierValidationErrors(previous => ({
+                      ...previous,
+                      discountPercentage: validateTierDiscount(discountPercentage) || undefined,
+                    }))
+                    setTierFormError('')
+                  }}
+                  aria-invalid={Boolean(tierValidationErrors.discountPercentage)}
+                  aria-describedby={tierValidationErrors.discountPercentage ? 'tier-discount-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${tierValidationErrors.discountPercentage ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box' }}
+                />
+                {tierValidationErrors.discountPercentage && <p id="tier-discount-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{tierValidationErrors.discountPercentage}</p>}
+              </div>
+              <div style={{ marginBottom: 24 }}>
+                <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#475569', marginBottom: 6 }}>Chi tiêu tối thiểu (VNĐ) *</label>
+                <NumericInput
+                  min="0"
+                  value={tierForm.minSpendingRequired}
+                  onChange={event => {
+                    const minSpendingRequired = event.target.value
+                    setTierForm(previous => ({ ...previous, minSpendingRequired }))
+                    setTierValidationErrors(previous => ({
+                      ...previous,
+                      minSpendingRequired: validateTierSpending(minSpendingRequired) || undefined,
+                    }))
+                    setTierFormError('')
+                  }}
+                  aria-invalid={Boolean(tierValidationErrors.minSpendingRequired)}
+                  aria-describedby={tierValidationErrors.minSpendingRequired ? 'tier-spending-error' : undefined}
+                  style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: `1px solid ${tierValidationErrors.minSpendingRequired ? '#ef4444' : '#cbd5e1'}`, fontSize: 14, outline: 'none', boxSizing: 'border-box' }}
+                />
+                {tierValidationErrors.minSpendingRequired && <p id="tier-spending-error" role="alert" style={{ margin: '5px 0 0', color: '#dc2626', fontSize: 12 }}>{tierValidationErrors.minSpendingRequired}</p>}
+              </div>
 
-      {isTierFormOpen ? (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,.45)', padding: 16 }}>
-          <div style={{ width: 'min(460px, 100%)', background: '#fff', borderRadius: 10, padding: 20 }}>
-            <h2 style={{ margin: '0 0 16px', fontSize: 17 }}>{editingTierCode ? 'Sửa hạng thành viên' : 'Thêm hạng thành viên'}</h2>
-            <label style={{ display: 'block', marginBottom: 12 }}>Mã hạng
-              <input value={tierForm.tierCode} disabled={editingTierCode !== null} onChange={event => setTierForm(previous => ({ ...previous, tierCode: event.target.value }))} maxLength={50} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <label style={{ display: 'block', marginBottom: 12 }}>Tên hạng
-              <input value={tierForm.tierName} onChange={event => setTierForm(previous => ({ ...previous, tierName: event.target.value }))} maxLength={100} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <label style={{ display: 'block', marginBottom: 12 }}>Chiết khấu (%)
-              <NumericInput min="0" max="100" value={tierForm.discountPercentage} onChange={event => setTierForm(previous => ({ ...previous, discountPercentage: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <label style={{ display: 'block', marginBottom: 16 }}>Chi tiêu tối thiểu
-              <NumericInput min="0" value={tierForm.minSpendingRequired} onChange={event => setTierForm(previous => ({ ...previous, minSpendingRequired: event.target.value }))} style={{ display: 'block', width: '100%', marginTop: 5 }} />
-            </label>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button type="button" onClick={closeTierForm}>Hủy</button>
-              <button type="button" disabled={saving} onClick={() => void saveTier()}>{saving ? 'Đang lưu...' : 'Lưu hạng'}</button>
+              {tierFormError && <p role="alert" style={{ margin: '0 0 16px', color: '#dc2626', fontSize: 13 }}>{tierFormError}</p>}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
+                <button
+                  type="button"
+                  onClick={closeTierForm}
+                  style={{ border: '1px solid #cbd5e1', borderRadius: 8, padding: '9px 16px', background: '#fff', color: '#475569', fontWeight: 600, cursor: 'pointer', fontSize: 14 }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void saveTier()}
+                  style={{ border: 0, borderRadius: 8, padding: '9px 16px', background: '#0d9488', color: '#fff', fontWeight: 600, cursor: 'pointer', fontSize: 14, opacity: saving ? 0.7 : 1 }}
+                >
+                  {saving ? 'Đang lưu...' : 'Lưu hạng'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      ) : null}
+      )}
     </div>
   )
 }

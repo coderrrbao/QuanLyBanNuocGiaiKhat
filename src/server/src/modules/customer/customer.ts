@@ -15,9 +15,19 @@ const customerSelect = `
          (SELECT tier_name FROM membership_tier WHERE tier_id = customer.tier_id) AS "tierName",
          (SELECT discount_percentage FROM membership_tier WHERE tier_id = customer.tier_id)
            AS "discountPercentage",
+         COALESCE(invoice_stats.orders, 0) AS orders,
+         invoice_stats."lastVisit",
          created_at AS "createdAt",
          updated_at AS "updatedAt"
-    FROM customer`;
+    FROM customer
+    LEFT JOIN (
+      SELECT customer_id AS invoice_customer_id,
+             COUNT(*)::int AS orders,
+             MAX(created_at) AS "lastVisit"
+        FROM invoice
+       WHERE processing_status = 'paid'
+       GROUP BY customer_id
+    ) AS invoice_stats ON invoice_stats.invoice_customer_id = customer.customer_id`;
 
 @Injectable()
 export class Customer {
@@ -62,19 +72,11 @@ export class Customer {
   }
 
   async create(input: CreateCustomerDto) {
-    const result = await this.database.query(
+    const result = await this.database.query<{ customerId: number }>(
       `INSERT INTO customer (
          customer_code, phone_number, full_name, gender, tier_id
        ) VALUES ($1, $2, $3, $4, $5)
-       RETURNING customer_id AS "customerId",
-                 customer_code AS "customerCode",
-                 phone_number AS "phoneNumber",
-                 full_name AS "fullName",
-                 gender,
-                 total_spent AS "totalSpent",
-                 tier_id AS "tierId",
-                 created_at AS "createdAt",
-                 updated_at AS "updatedAt"`,
+       RETURNING customer_id AS "customerId"`,
       [
         input.customerCode,
         input.phoneNumber,
@@ -83,7 +85,8 @@ export class Customer {
         input.tierId ?? null,
       ],
     );
-    return requireRow(result.rows, 'Customer');
+    const created = requireRow(result.rows, 'Customer');
+    return this.getById(created.customerId);
   }
 
   async updateByPhone(phone: string, input: UpdateCustomerDto) {
@@ -109,22 +112,15 @@ export class Customer {
     }
 
     values.push(phone);
-    const result = await this.database.query(
+    const result = await this.database.query<{ customerId: number }>(
       `UPDATE customer
           SET ${fields.join(', ')}
         WHERE phone_number = $${paramIndex} AND deleted_at IS NULL
-        RETURNING customer_id AS "customerId",
-                  customer_code AS "customerCode",
-                  phone_number AS "phoneNumber",
-                  full_name AS "fullName",
-                  gender,
-                  total_spent AS "totalSpent",
-                  tier_id AS "tierId",
-                  created_at AS "createdAt",
-                  updated_at AS "updatedAt"`,
+        RETURNING customer_id AS "customerId"`,
       values,
     );
-    return requireRow(result.rows, 'Customer');
+    const updated = requireRow(result.rows, 'Customer');
+    return this.getById(updated.customerId);
   }
 
   async deleteByPhone(phone: string) {
